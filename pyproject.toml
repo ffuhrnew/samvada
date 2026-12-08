@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "samvada"
+version = "0.0.1"
+description = "Reticulum/LXMF client core with plugins and three front ends (web, text, desktop)"
+requires-python = ">=3.10"
+dependencies = []         # rns, lxmf, aiohttp are added in milestone M1
+license = { file = "LICENSE" }
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
