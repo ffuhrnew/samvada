@@ -19,9 +19,13 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 class App:
     def __init__(self, storage_dir: Path, plugin_dirs: list[Path] | None = None, host: str = "127.0.0.1",
                  port: int = 8000, token: str | None = None, reticulum_config_dir: str | None = None,
-                 engine=None) -> None:
+                 engine=None, ui_dir: Path | None = None) -> None:
         if host not in LOOPBACK and not token:
             raise ValueError("Binding to a non-loopback address requires an access token (--token).")
+        # Optional web front end (e.g. samvada-web's dist/). The core only serves its files; it never depends on them.
+        self.ui_dir = Path(ui_dir).resolve() if ui_dir else None
+        if self.ui_dir and not (self.ui_dir / "index.html").is_file():
+            raise ValueError(f"--ui-dir {self.ui_dir} has no index.html (expected a built web UI, e.g. samvada-web dist/).")
         self.storage_dir = Path(storage_dir)
         self.host_addr, self.port, self.token = host, port, token
         self.loopback_only = host in LOOPBACK

@@ -39,6 +39,13 @@ def _peer(request: web.Request) -> str:
     return h
 
 
+def _is_public_ui(request: web.Request, core) -> bool:
+    """Reads of the web UI's own files need no token (the page asks for it); all data stays behind the token."""
+    if getattr(core, "ui_dir", None) is None or request.method not in ("GET", "HEAD"):
+        return False
+    return request.path == "/" or request.path.startswith("/assets/")
+
+
 @web.middleware
 async def guard(request: web.Request, handler):
     """Token check, plus protection against drive-by requests from other web pages."""
@@ -46,7 +53,7 @@ async def guard(request: web.Request, handler):
     origin = request.headers.get("Origin")
     if origin and urlparse(origin).netloc != request.host:
         return err(403, "cross_origin")
-    if core.token:
+    if core.token and not _is_public_ui(request, core):
         supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() \
             or request.query.get("token", "")
         if supplied != core.token:
@@ -69,7 +76,11 @@ routes = web.RouteTableDef()
 
 @routes.get("/")
 async def index(request):
-    return web.Response(text="samvada core is running. The web UI arrives in milestone M2. API: /api/v1/status\n")
+    ui_dir = getattr(request.app[CORE_KEY], "ui_dir", None)
+    if ui_dir is not None:
+        # no-cache: the file names under /assets change with every build, index.html must not be stale
+        return web.FileResponse(ui_dir / "index.html", headers={"Cache-Control": "no-cache"})
+    return web.Response(text="samvada core is running (no web UI configured, see --ui-dir). API: /api/v1/status\n")
 
 
 @routes.get("/api/v1/status")
@@ -323,4 +334,7 @@ def create_app(core) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
     app[CORE_KEY] = core
     app.add_routes(routes)
+    ui_dir = getattr(core, "ui_dir", None)
+    if ui_dir is not None and (ui_dir / "assets").is_dir():
+        app.router.add_static("/assets", ui_dir / "assets")   # aiohttp refuses paths outside this folder
     return app

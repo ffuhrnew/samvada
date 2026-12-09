@@ -25,6 +25,12 @@ Note: since RNS 1.6 every new identity has to compute a proof-of-work stamp befo
 That can take from seconds to a few minutes (longer on small boards) and happens only once; `GET /api/v1/status`
 shows `announce_ready`. Other nodes can only message you after they have seen that first announce.
 
+Front ends are separate repos and talk to the core only through its API:
+[samvada-tui](https://github.com/ffuhrnew/samvada-tui) (terminal) and
+[samvada-web](https://github.com/ffuhrnew/samvada-web) (browser). To serve the web UI from the core, point it at a built
+`dist/` folder: `samvada --ui-dir /path/to/samvada-web/dist` (or env `SAMVADA_UI_DIR`). The page itself is public,
+every API call needs the token.
+
 Tests: `pytest` (includes an end-to-end test with two real nodes over a local TCP link; skip it with `SAMVADA_SKIP_E2E=1`).
 
 ## Write a plugin

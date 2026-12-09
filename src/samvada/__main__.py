@@ -17,13 +17,15 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--plugin-dir", action="append", default=None, help="plugin folder, can be repeated (default: ./plugins)")
     p.add_argument("--token", default=os.environ.get("SAMVADA_TOKEN"),
                    help="access token, required for non-loopback binds (or env SAMVADA_TOKEN)")
+    p.add_argument("--ui-dir", default=os.environ.get("SAMVADA_UI_DIR"),
+                   help="serve a built web UI from this folder at / (or env SAMVADA_UI_DIR), e.g. samvada-web dist/")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         app = App(Path(a.storage_dir), [Path(d) for d in (a.plugin_dir or ["plugins"])], a.host, a.port,
-                  a.token, a.reticulum_config_dir)
+                  a.token, a.reticulum_config_dir, ui_dir=a.ui_dir)
     except ValueError as exc:
         p.error(str(exc))
     asyncio.run(app.run())
