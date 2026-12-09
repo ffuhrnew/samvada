@@ -23,6 +23,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "samvada.tui" = ["*.tcss"]
+"samvada" = ["webui/*", "webui/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

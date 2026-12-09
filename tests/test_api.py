@@ -116,3 +116,13 @@ def test_non_loopback_needs_token(tmp_path):
     with pytest.raises(ValueError):
         App(tmp_path / "s", [], host="0.0.0.0", engine=object())
     App(tmp_path / "s2", [], host="0.0.0.0", token="t", engine=object())
+
+
+def test_web_ui_is_public_but_api_needs_token(tmp_path):
+    async def t(c, core):
+        r = await c.get("/")
+        assert r.status == 200
+        assert (await c.get("/api/v1/status")).status == 401
+        assert (await c.get("/api/v1/status", headers={"Authorization": "Bearer s3cret"})).status == 200
+        assert (await c.post("/", json={})).status in (401, 405)   # only reads are public
+    with_client(tmp_path, t, token="s3cret", host="127.0.0.1")

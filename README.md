@@ -8,7 +8,7 @@ that external developers can use without touching the core.
 - **Everything else** (interface editor, audio calls, network visualiser, ping, maps, RNode flasher, ...) is a plugin.
 - **Three front ends, one API:** web (browser), text UI (terminal), desktop app (Linux, macOS, Windows).
 
-Status: M1 and the first version of the text UI (M4) done. The core daemon (identity, LXMF messaging, announces, propagation, API, plugin host) works;
+Status: M1 done; first versions of the web UI (M2) and the text UI (M4). The core daemon (identity, LXMF messaging, announces, propagation, API, plugin host) works;
 the web, text and desktop front ends are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run the core
@@ -26,6 +26,16 @@ That can take from seconds to a few minutes (longer on small boards) and happens
 shows `announce_ready`. Other nodes can only message you after they have seen that first announce.
 
 Tests: `pytest` (includes an end-to-end test with two real nodes over a local TCP link; skip it with `SAMVADA_SKIP_E2E=1`).
+
+## Web UI
+
+Start the core and open <http://127.0.0.1:8000/>. Messages, network list, settings with plugin switches, and one entry in
+the sidebar per enabled plugin page. The built UI ships inside the Python package, so Node is only needed to change it:
+
+    cd web && npm install && npm run build      # output goes to src/samvada/webui
+    npm run dev                                 # dev server with proxy to a core on port 8000
+
+With `--token` the page itself loads without it, asks for the token, and sends it with every API call.
 
 ## Text UI
 

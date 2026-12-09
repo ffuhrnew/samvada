@@ -1,6 +1,7 @@
 """HTTP + WebSocket API (/api/v1, /ws). All front ends use only this."""
 from __future__ import annotations
 import json
+from pathlib import Path
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -46,7 +47,8 @@ async def guard(request: web.Request, handler):
     origin = request.headers.get("Origin")
     if origin and urlparse(origin).netloc != request.host:
         return err(403, "cross_origin")
-    if core.token:
+    public = request.method in ("GET", "HEAD") and (request.path == "/" or request.path.startswith("/assets/"))
+    if core.token and not public:   # the web UI itself is public, all data is behind the token
         supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() \
             or request.query.get("token", "")
         if supplied != core.token:
@@ -67,9 +69,15 @@ async def guard(request: web.Request, handler):
 routes = web.RouteTableDef()
 
 
+WEBUI = Path(__file__).parent / "webui"
+
+
 @routes.get("/")
 async def index(request):
-    return web.Response(text="samvada core is running. The web UI arrives in milestone M2. API: /api/v1/status\n")
+    page = WEBUI / "index.html"
+    if page.is_file():
+        return web.FileResponse(page, headers={"Cache-Control": "no-cache"})
+    return web.Response(text="samvada core is running (web UI not built). API: /api/v1/status\n")
 
 
 @routes.get("/api/v1/status")
@@ -323,4 +331,6 @@ def create_app(core) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=2 * 1024 * 1024)
     app[CORE_KEY] = core
     app.add_routes(routes)
+    if (WEBUI / "assets").is_dir():
+        app.router.add_static("/assets", WEBUI / "assets")
     return app
