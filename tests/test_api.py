@@ -1,0 +1,118 @@
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from conftest import build_app, run
+from samvada.api import create_app
+
+PEER, UNKNOWN = "c" * 32, "d" * 32
+
+
+def with_client(tmp_path, fn, **kw):
+    async def go():
+        core = build_app(tmp_path, **kw)
+        core.host.start()
+        async with TestClient(TestServer(create_app(core))) as client:
+            return await fn(client, core)
+    return run(go())
+
+
+def test_status_and_settings(tmp_path):
+    async def t(c, core):
+        s = await (await c.get("/api/v1/status")).json()
+        assert s["address"] == "a" * 32 and s["plugin_api"] == 1 and s["announce_ready"] is True
+        r = await c.patch("/api/v1/settings", json={"display_name": "Neo", "announce_interval_minutes": 30})
+        assert (await r.json()) == {"display_name": "Neo", "announce_interval_minutes": 30}
+        assert (await c.patch("/api/v1/settings", json={"announce_interval_minutes": -1})).status == 400
+        assert (await c.patch("/api/v1/settings", json={"display_name": ""})).status == 400
+    with_client(tmp_path, t)
+
+
+def test_send_and_read_conversation(tmp_path):
+    async def t(c, core):
+        r = await c.post(f"/api/v1/conversations/{PEER}/messages", json={"content": "hello"})
+        assert r.status == 201
+        convs = await (await c.get("/api/v1/conversations")).json()
+        assert convs[0]["peer"] == PEER and convs[0]["last_content"] == "hello"
+        msgs = await (await c.get(f"/api/v1/conversations/{PEER}/messages")).json()
+        assert [m["content"] for m in msgs] == ["hello"]
+        assert (await (await c.post(f"/api/v1/conversations/{PEER}/read")).json()) == {"marked": 0}
+        assert (await c.post(f"/api/v1/conversations/{UNKNOWN}/messages", json={"content": "x"})).status == 409
+        assert (await c.post(f"/api/v1/conversations/nothex/messages", json={"content": "x"})).status == 400
+        assert (await c.post(f"/api/v1/conversations/{PEER}/messages", json={"content": "  "})).status == 400
+        assert (await c.post(f"/api/v1/conversations/{PEER}/messages",
+                             json={"content": "x", "method": "carrier-pigeon"})).status == 400
+        assert (await (await c.delete(f"/api/v1/conversations/{PEER}")).json()) == {"deleted": 1}
+    with_client(tmp_path, t)
+
+
+def test_directory_announces_propagation(tmp_path):
+    async def t(c, core):
+        core.store.upsert_announce(PEER, "lxmf.delivery", None, "Carol", 1)
+        assert (await (await c.get("/api/v1/announces?aspect=lxmf.delivery&q=car")).json())[0]["display_name"] == "Carol"
+        assert (await c.put(f"/api/v1/directory/{PEER}", json={"name": "C", "favourite": True})).status == 200
+        assert (await (await c.get("/api/v1/directory")).json())[0]["name"] == "C"
+        assert (await c.put(f"/api/v1/directory/{PEER}", json={"favourite": "yes"})).status == 400
+        assert (await c.put("/api/v1/propagation", json={"node": PEER})).status == 200
+        assert (await (await c.get("/api/v1/propagation")).json())["node"] == PEER
+        assert (await c.put("/api/v1/propagation", json={"node": "zz"})).status == 400
+        assert (await c.post("/api/v1/propagation/sync")).status == 200
+    with_client(tmp_path, t)
+
+
+def test_plugin_lifecycle_over_http(tmp_path):
+    async def t(c, core):
+        lst = await (await c.get("/api/v1/plugins")).json()
+        assert lst["plugins"][0]["name"] == "ping" and not lst["plugins"][0]["enabled"]
+        assert (await c.get("/api/v1/plugins/ping/page")).status == 404  # not active yet
+        assert (await c.post("/api/v1/plugins/nope/enable")).status == 404
+        assert (await c.post("/api/v1/plugins/ping/enable")).status == 200
+        page = await (await c.get("/api/v1/plugins/ping/page?path=/")).json()
+        assert page["title"] == "Ping"
+        r = await c.post("/api/v1/plugins/ping/actions/ping.run", json={"hash": PEER})
+        assert "path known" in (await r.json())["page"]["children"][0]["text"]
+        assert (await c.post("/api/v1/plugins/ping/actions/none", json={})).status == 404
+        r = await c.get(f"/api/v1/plugins/ping/api/{PEER}")
+        assert (await r.json()) == {"hash": PEER, "has_path": True, "hops": 2}
+        assert (await c.get("/api/v1/plugins/ping/api/short")).status == 400
+        assert (await c.get("/api/v1/plugins/ping/api/a/b/c")).status == 404
+        assert (await c.post("/api/v1/plugins/ping/disable")).status == 200
+        assert (await c.get(f"/api/v1/plugins/ping/api/{PEER}")).status == 404
+    with_client(tmp_path, t)
+
+
+def test_websocket_forwards_events(tmp_path):
+    async def t(c, core):
+        ws = await c.ws_connect("/ws")
+        assert (await ws.receive_json())["event"] == "hello"
+        await core.bus.emit("lxmf.received", {"content": "yo"})
+        assert (await ws.receive_json()) == {"event": "lxmf.received", "data": {"content": "yo"}}
+        await ws.close()
+    with_client(tmp_path, t)
+
+
+def test_guard_blocks_drive_by_requests(tmp_path):
+    async def t(c, core):
+        url = f"/api/v1/conversations/{PEER}/messages"
+        # a web page on another origin
+        assert (await c.post(url, json={"content": "x"}, headers={"Origin": "http://evil.example"})).status == 403
+        assert (await c.get("/ws", headers={"Origin": "http://evil.example"})).status == 403
+        # a "simple" cross-site POST with a non-JSON content type
+        assert (await c.post(url, data='{"content":"x"}', headers={"Content-Type": "text/plain"})).status == 415
+        # DNS rebinding: wrong Host header
+        assert (await c.get("/api/v1/status", headers={"Host": "evil.example"})).status == 403
+    with_client(tmp_path, t)
+
+
+def test_token_required_when_set(tmp_path):
+    async def t(c, core):
+        assert (await c.get("/api/v1/status")).status == 401
+        assert (await c.get("/api/v1/status", headers={"Authorization": "Bearer s3cret"})).status == 200
+        assert (await c.get("/api/v1/status?token=wrong")).status == 401
+    with_client(tmp_path, t, token="s3cret")
+
+
+def test_non_loopback_needs_token(tmp_path):
+    from samvada.app import App
+    with pytest.raises(ValueError):
+        App(tmp_path / "s", [], host="0.0.0.0", engine=object())
+    App(tmp_path / "s2", [], host="0.0.0.0", token="t", engine=object())

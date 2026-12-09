@@ -1,29 +1,57 @@
-"""Core application object (skeleton). Real Reticulum/LXMF wiring arrives in M1."""
+"""Wires store, engine, plugins and the HTTP server together."""
 from __future__ import annotations
+import asyncio
+import logging
+import signal
 from pathlib import Path
 
-from .context import Context
+from aiohttp import web
+
+from .api import create_app
 from .events import EventBus
-from .loader import LoadedPlugin, discover
+from .pluginhost import PluginHost
+from .store import Store
+
+log = logging.getLogger("samvada")
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 class App:
-    def __init__(self, plugin_dirs: list[Path]) -> None:
+    def __init__(self, storage_dir: Path, plugin_dirs: list[Path] | None = None, host: str = "127.0.0.1",
+                 port: int = 8000, token: str | None = None, reticulum_config_dir: str | None = None,
+                 engine=None) -> None:
+        if host not in LOOPBACK and not token:
+            raise ValueError("Binding to a non-loopback address requires an access token (--token).")
+        self.storage_dir = Path(storage_dir)
+        self.host_addr, self.port, self.token = host, port, token
+        self.loopback_only = host in LOOPBACK
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        self.store = Store(self.storage_dir / "samvada.db")
         self.bus = EventBus()
-        self.plugins: list[LoadedPlugin] = []
-        self.errors: list[str] = []
-        self.pages: dict[str, tuple[str, str, object, Context]] = {}
-        self._plugin_dirs = plugin_dirs
+        if engine is None:
+            from .engine import Engine  # imported late so tests can run without starting Reticulum
+            engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir)
+        self.engine = engine
+        self.host = PluginHost(plugin_dirs or [], self.bus, self.store, self.engine,
+                               data_dir=self.storage_dir / "plugin-data")
 
-    def start(self) -> None:
-        self.plugins, self.errors = discover(self._plugin_dirs)
-        for lp in self.plugins:
-            ctx = Context(plugin_name=lp.manifest["name"], bus=self.bus)
-            for event, fn in lp.plugin.reg.events:
-                self.bus.subscribe(event, lambda payload, fn=fn, ctx=ctx: fn(ctx, payload))
-            for path, title, icon, fn in lp.plugin.reg.pages:
-                self.pages[f"/p/{lp.manifest['name']}{path}"] = (title, icon, fn, ctx)
-
-    def sidebar(self) -> list[dict]:
-        """What every front end shows as plugin entries."""
-        return [{"path": p, "title": t, "icon": i} for p, (t, i, _, _) in self.pages.items()]
+    async def run(self) -> None:
+        loop = asyncio.get_running_loop()
+        self.engine.start(loop)
+        self.host.start()
+        runner = web.AppRunner(create_app(self))
+        await runner.setup()
+        await web.TCPSite(runner, self.host_addr, self.port).start()
+        log.info("samvada listening on http://%s:%s", self.host_addr, self.port)
+        stop = asyncio.Event()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:  # Windows
+                pass
+        try:
+            await stop.wait()
+        finally:
+            await runner.cleanup()
+            self.engine.stop()
+            self.store.close()

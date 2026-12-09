@@ -1,4 +1,4 @@
-# Architecture draft (v0.1)
+# Architecture (v0.2, M1 implemented)
 
 ## 1. Goals
 
@@ -49,17 +49,32 @@ calls, visualiser, ping, maps, tools.
 
 REST for requests, one WebSocket (`/ws`) for events. Sketch:
 
-    GET    /api/v1/conversations
-    GET    /api/v1/conversations/{hash}/messages
-    POST   /api/v1/conversations/{hash}/messages
-    GET    /api/v1/announces?aspect=&q=
-    GET    /api/v1/pages/{hash}/{path}          (fetch a NomadNet page)
-    GET/PUT /api/v1/directory
-    GET    /api/v1/plugins                      (list, enabled state, sidebar entries)
-    POST   /api/v1/plugins/{name}/actions/{id}  (form actions)
+Implemented in M1:
 
-WebSocket events: `lxmf.received`, `lxmf.state`, `announce.received`, `config.changed`, `plugin.page.invalidate`.
-Binding: loopback only by default; any other bind requires a token.
+    GET    /api/v1/status                          address, identity, version, active plugins
+    GET/PATCH /api/v1/settings                     display_name, announce_interval_minutes
+    POST   /api/v1/announce
+    GET    /api/v1/conversations
+    GET    /api/v1/conversations/{peer}/messages?limit=&before=
+    POST   /api/v1/conversations/{peer}/messages   {content, title?, method?: direct|opportunistic|propagated}
+    POST   /api/v1/conversations/{peer}/read       DELETE /api/v1/conversations/{peer}
+    GET    /api/v1/announces?aspect=&q=&limit=
+    GET    /api/v1/directory   PUT/DELETE /api/v1/directory/{peer}
+    GET/PUT /api/v1/propagation    POST /api/v1/propagation/sync
+    GET    /api/v1/plugins                         list, enabled state, sidebar entries
+    POST   /api/v1/plugins/{name}/enable|disable   takes effect immediately, no restart
+    GET    /api/v1/plugins/{name}/page?path=       declarative page of a plugin
+    POST   /api/v1/plugins/{name}/actions/{id}     form action of a plugin
+    ANY    /api/v1/plugins/{name}/api/{path}       custom route of a plugin
+    GET    /ws                                     event stream
+
+Planned: `GET /api/v1/pages/{hash}/{path}` (NomadNet pages, M3).
+
+WebSocket events: `lxmf.received`, `lxmf.state`, `announce.received` (plus whatever plugins emit).
+
+Security of the local API: bound to loopback by default, any other bind requires `--token`.
+Requests with a foreign `Origin` header, a wrong `Host` header (DNS rebinding) or a non-JSON body on
+POST/PUT/PATCH are refused, so a web page in your browser cannot drive the daemon.
 
 ## 5. Plugin system
 
@@ -78,14 +93,18 @@ Binding: loopback only by default; any other bind requires a token.
 ### 5.3 Python SDK
 
     plugin = Plugin("name")
-    @plugin.route("GET", "/x")            # HTTP route under /api/v1/plugins/<name>/x
+    @plugin.route("GET", "/x/{id}")       # HTTP route under /api/v1/plugins/<name>/api/x/{id}
     @plugin.on("lxmf.received")           # core or plugin events
     @plugin.announce_handler("lxmf.delivery")
     @plugin.page("/", title=..., icon=...)  # returns a declarative ui.Page
     @plugin.action("id")                  # target of form submits
 
-Handlers receive `ctx` first: config, event bus, and (from M1) `ctx.lxmf`, `ctx.rns`, `ctx.db`, `ctx.storage_path`, `ctx.log`.
-Plugin database tables are prefixed `plg_<name>_`. Plugins never import core internals.
+Handlers receive `ctx` first. Available in M1: `ctx.kv` (per-plugin JSON key/value store), `ctx.lxmf`
+(`send`, `conversations`, `messages`, `announces`, `address`), `ctx.rns` (`has_path`, `request_path`, `hops_to`),
+`ctx.bus`, `ctx.storage_path` (private folder), `ctx.log`. Route handlers get a `request` with `method`,
+`params`, `query` and `await request.json()` and may return a dict, `(status, dict)` or an aiohttp response.
+A plugin that listens to an announce aspect makes the core subscribe to it (reference counted).
+Raw SQL tables per plugin are planned for later. Plugins never import core internals.
 
 ### 5.4 Declarative UI (works in all three front ends)
 Pages are built from nodes: `Heading`, `Text`, `Micron`, `Table`, `Form`/`Field`, (later `Button`, `KeyValue`, `List`).
@@ -98,12 +117,12 @@ The text UI shows such pages as "open in browser".
 
 ### 5.6 Safety, honestly stated
 Python plugins run in-process and cannot be sandboxed. `permissions` are declarations shown to the user
-on first enable, not enforcement. Plugins are therefore installed and enabled explicitly (off by default),
+on first enable, not enforcement. Plugins are therefore discovered but only run once enabled (off by default; enabling and disabling works live),
 errors in a plugin are caught and never stop the core, and the docs say clearly: only install plugins you trust.
 A later option is running plugins as separate processes that speak the same HTTP/WebSocket API.
 
 ## 6. Storage
-- `<storage>/identities/<hash>/` with SQLite database and LXMF router data (same idea as reticulum-meshchat).
+- One storage directory per identity (`--storage-dir`): `identity` (private key, mode 600), `samvada.db` (SQLite), `lxmf/`, `plugin-data/<name>/`. Multiple identities are a later step.
 - Plain SQL migrations with a schema version, no heavy ORM.
 - Import of an existing reticulum-meshchat database is a possible later plugin.
 
@@ -113,8 +132,8 @@ A later option is running plugins as separate processes that speak the same HTTP
 - **Desktop:** window shell that launches the core and loads the web UI; packaged with PyInstaller/Nuitka for the core.
 
 ## 8. Milestones
-- **M0** skeleton, plugin loader, example plugin, tests (this commit)
-- **M1** core on RNS/LXMF: identity, send/receive, SQLite, API + WebSocket
+- **M0** skeleton, plugin loader, example plugin, tests (done)
+- **M1** core on RNS 1.6.2 + LXMF: identity, send/receive, announces, propagation, SQLite, API + WebSocket, runtime plugin host (done; tested end to end with two real nodes)
 - **M2** web UI: conversations + announce list
 - **M3** NomadNet browser with Micron
 - **M4** text UI

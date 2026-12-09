@@ -1,0 +1,265 @@
+"""The Reticulum/LXMF side of the core: identity, delivery, announces, propagation.
+
+RNS and LXMF call back from their own threads, so everything that reaches the event bus
+is handed over to the asyncio loop with run_coroutine_threadsafe."""
+from __future__ import annotations
+import asyncio
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import LXMF
+import RNS
+
+from .errors import UnknownDestination
+from .events import EventBus
+from .store import Store
+
+log = logging.getLogger("samvada.engine")
+
+CORE_ASPECTS = ("lxmf.delivery", "lxmf.propagation", "nomadnetwork.node")
+
+STATE_NAMES = {
+    LXMF.LXMessage.GENERATING: "generating", LXMF.LXMessage.OUTBOUND: "outbound",
+    LXMF.LXMessage.SENDING: "sending", LXMF.LXMessage.SENT: "sent",
+    LXMF.LXMessage.DELIVERED: "delivered", LXMF.LXMessage.REJECTED: "rejected",
+    LXMF.LXMessage.CANCELLED: "cancelled", LXMF.LXMessage.FAILED: "failed",
+}
+METHODS = {"opportunistic": LXMF.LXMessage.OPPORTUNISTIC, "direct": LXMF.LXMessage.DIRECT,
+           "propagated": LXMF.LXMessage.PROPAGATED}
+METHOD_NAMES = {v: k for k, v in METHODS.items()}
+
+
+def load_or_create_identity(path: Path) -> RNS.Identity:
+    if path.exists():
+        return RNS.Identity.from_file(str(path))
+    identity = RNS.Identity()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    identity.to_file(str(path))
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return identity
+
+
+class _AnnounceHandler:
+    def __init__(self, aspect: str, callback: Callable[[str, bytes, Any, Any], None]) -> None:
+        self.aspect_filter = aspect
+        self.receive_path_responses = False
+        self._callback = callback
+
+    def received_announce(self, destination_hash, announced_identity, app_data):
+        self._callback(self.aspect_filter, destination_hash, announced_identity, app_data)
+
+
+def _hex(b: bytes | None) -> str | None:
+    return b.hex() if b is not None else None
+
+
+class Engine:
+    def __init__(self, store: Store, bus: EventBus, storage_path: Path,
+                 reticulum_config_dir: str | None = None) -> None:
+        self.store, self.bus = store, bus
+        self.storage_path = Path(storage_path)
+        self.reticulum_config_dir = reticulum_config_dir
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.reticulum: RNS.Reticulum | None = None
+        self.identity: RNS.Identity | None = None
+        self.router: LXMF.LXMRouter | None = None
+        self.local_destination = None
+        self._handlers: dict[str, _AnnounceHandler] = {}
+        self._watch_refs: dict[str, int] = {}
+        self._announce_task: asyncio.Task | None = None
+        self._last_announce = 0.0
+
+    # -- lifecycle --------------------------------------------------------
+    def start(self, loop: asyncio.AbstractEventLoop) -> None:
+        self.loop = loop
+        self.storage_path.mkdir(parents=True, exist_ok=True)
+        self.store.fail_unfinished_outbound()
+        self.reticulum = RNS.Reticulum(self.reticulum_config_dir)
+        self.identity = load_or_create_identity(self.storage_path / "identity")
+        self.router = LXMF.LXMRouter(identity=self.identity, storagepath=str(self.storage_path / "lxmf"))
+        self.router.PROCESSING_INTERVAL = 1
+        self.local_destination = self.router.register_delivery_identity(
+            self.identity, display_name=self.display_name)
+        self.router.register_delivery_callback(self._on_delivery)
+        node = self.store.get_setting("propagation_node")
+        if node:
+            self.router.set_outbound_propagation_node(bytes.fromhex(node))
+        for aspect in CORE_ASPECTS:
+            self.watch_aspect(aspect)
+        self._announce_task = loop.create_task(self._announce_loop())
+        log.info("LXMF address: %s", self.address)
+
+    def stop(self) -> None:
+        if self._announce_task:
+            self._announce_task.cancel()
+        try:
+            if self.router:
+                self.router.exit_handler()
+            RNS.Reticulum.exit_handler()
+        except Exception:
+            log.exception("error while shutting down Reticulum")
+
+    # -- identity & settings ---------------------------------------------
+    @property
+    def address(self) -> str:
+        return self.local_destination.hash.hex()
+
+    @property
+    def identity_hash(self) -> str:
+        return self.identity.hash.hex()
+
+    @property
+    def announce_ready(self) -> bool:
+        """RNS 1.6 stamps announces with proof-of-work. The first stamp of a new identity can take
+        from seconds to minutes (longer on small boards); it is cached on disk afterwards."""
+        if not RNS.Transport.STAMP_DESTINATIONS:
+            return True
+        return getattr(self.local_destination, "stamp", None) is not None
+
+    @property
+    def display_name(self) -> str:
+        return self.store.get_setting("display_name", "Anonymous Peer")
+
+    def set_display_name(self, name: str) -> None:
+        self.store.set_setting("display_name", name)
+        if self.local_destination is not None:
+            self.local_destination.display_name = name
+
+    # -- announces --------------------------------------------------------
+    def watch_aspect(self, aspect: str) -> None:
+        """Listen for announces of an aspect. Reference counted, so plugins can share aspects."""
+        self._watch_refs[aspect] = self._watch_refs.get(aspect, 0) + 1
+        if aspect not in self._handlers:
+            handler = _AnnounceHandler(aspect, self._on_announce)
+            self._handlers[aspect] = handler
+            RNS.Transport.register_announce_handler(handler)
+
+    def unwatch_aspect(self, aspect: str) -> None:
+        if aspect in CORE_ASPECTS:
+            return
+        self._watch_refs[aspect] = self._watch_refs.get(aspect, 1) - 1
+        if self._watch_refs[aspect] <= 0 and aspect in self._handlers:
+            RNS.Transport.deregister_announce_handler(self._handlers.pop(aspect))
+            self._watch_refs.pop(aspect, None)
+
+    def announce(self) -> None:
+        self.router.announce(self.local_destination.hash)
+        self._last_announce = time.time()
+
+    async def _announce_loop(self) -> None:
+        while True:
+            minutes = self.store.get_setting("announce_interval_minutes", 0)
+            if minutes and time.time() - self._last_announce >= minutes * 60:
+                try:
+                    self.announce()
+                except Exception:
+                    log.exception("periodic announce failed")
+            await asyncio.sleep(15)
+
+    def _on_announce(self, aspect: str, destination_hash: bytes, identity: Any, app_data: Any) -> None:
+        name = None
+        try:
+            if aspect == "lxmf.delivery":
+                name = LXMF.display_name_from_app_data(app_data)
+            elif aspect == "lxmf.propagation":
+                name = LXMF.pn_name_from_app_data(app_data)
+            elif app_data:
+                name = app_data.decode("utf-8", "replace")
+        except Exception:
+            pass
+        dest = destination_hash.hex()
+        hops = RNS.Transport.hops_to(destination_hash)
+        if aspect in CORE_ASPECTS:
+            self.store.upsert_announce(dest, aspect, _hex(identity.hash) if identity else None, name, hops)
+        self._emit("announce.received", {"aspect": aspect, "destination_hash": dest, "display_name": name,
+                                         "hops": hops})
+
+    # -- messaging --------------------------------------------------------
+    def _on_delivery(self, lxm: LXMF.LXMessage) -> None:
+        peer = lxm.source_hash.hex()
+        msg = {
+            "hash": lxm.hash.hex(), "peer": peer, "direction": "in", "source": peer,
+            "destination": lxm.destination_hash.hex(), "title": lxm.title_as_string(),
+            "content": lxm.content_as_string(), "state": "delivered",
+            "method": METHOD_NAMES.get(lxm.method), "timestamp": lxm.timestamp or time.time(),
+        }
+        if self.store.add_message(msg):
+            self._emit("lxmf.received", msg)
+
+    def send(self, destination_hash: str, content: str, title: str = "", method: str = "direct") -> dict:
+        dest_bytes = bytes.fromhex(destination_hash)
+        identity = RNS.Identity.recall(dest_bytes)
+        if identity is None:
+            RNS.Transport.request_path(dest_bytes)
+            raise UnknownDestination(destination_hash)
+        destination = RNS.Destination(identity, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")
+        lxm = LXMF.LXMessage(destination, self.local_destination, content, title,
+                             desired_method=METHODS[method])
+        lxm.register_delivery_callback(self._on_state)
+        lxm.register_failed_callback(self._on_failed)
+        self.router.handle_outbound(lxm)
+        msg = {
+            "hash": lxm.hash.hex(), "peer": destination_hash, "direction": "out", "source": self.address,
+            "destination": destination_hash, "title": title, "content": content,
+            "state": STATE_NAMES.get(lxm.state, "outbound"), "method": method,
+            "timestamp": lxm.timestamp or time.time(),
+        }
+        self.store.add_message(msg)
+        self._emit("lxmf.state", {"hash": msg["hash"], "state": msg["state"], "peer": destination_hash})
+        return msg
+
+    def _on_state(self, lxm: LXMF.LXMessage) -> None:
+        self._update_state(lxm)
+
+    def _on_failed(self, lxm: LXMF.LXMessage) -> None:
+        self._update_state(lxm)
+        node = self.store.get_setting("propagation_node")
+        if node and lxm.desired_method != LXMF.LXMessage.PROPAGATED and lxm.state == LXMF.LXMessage.FAILED:
+            try:  # fall back to the propagation node, as NomadNet-style clients do
+                self.send(lxm.destination_hash.hex(), lxm.content_as_string(), lxm.title_as_string(), "propagated")
+            except Exception:
+                log.exception("propagation fallback failed")
+
+    def _update_state(self, lxm: LXMF.LXMessage) -> None:
+        state = STATE_NAMES.get(lxm.state, "outbound")
+        h = lxm.hash.hex()
+        if self.store.set_message_state(h, state):
+            self._emit("lxmf.state", {"hash": h, "state": state, "peer": lxm.destination_hash.hex()})
+
+    # -- propagation ------------------------------------------------------
+    def set_propagation_node(self, destination_hash: str | None) -> None:
+        self.store.set_setting("propagation_node", destination_hash)
+        if destination_hash:
+            self.router.set_outbound_propagation_node(bytes.fromhex(destination_hash))
+        else:
+            self.router.outbound_propagation_node = None
+
+    def sync_propagation(self) -> None:
+        self.router.request_messages_from_propagation_node(self.identity)
+
+    def propagation_status(self) -> dict:
+        return {"node": self.store.get_setting("propagation_node"),
+                "state": int(self.router.propagation_transfer_state),
+                "progress": float(self.router.propagation_transfer_progress)}
+
+    # -- Reticulum helpers for plugins ----------------------------------------
+    def has_path(self, destination_hash: str) -> bool:
+        return RNS.Transport.has_path(bytes.fromhex(destination_hash))
+
+    def request_path(self, destination_hash: str) -> None:
+        RNS.Transport.request_path(bytes.fromhex(destination_hash))
+
+    def hops_to(self, destination_hash: str) -> int | None:
+        h = RNS.Transport.hops_to(bytes.fromhex(destination_hash))
+        return None if h == RNS.Transport.PATHFINDER_M else h
+
+    # -- thread bridge --------------------------------------------------------
+    def _emit(self, name: str, payload: dict) -> None:
+        if self.loop and not self.loop.is_closed():
+            asyncio.run_coroutine_threadsafe(self.bus.emit(name, payload), self.loop)

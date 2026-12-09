@@ -1,0 +1,33 @@
+from __future__ import annotations
+import argparse
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from .app import App
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="samvada", description="samvada core (Reticulum/LXMF client daemon)")
+    p.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--storage-dir", default="./storage", help="identity, database and LXMF data")
+    p.add_argument("--reticulum-config-dir", default=None, help="Reticulum config directory (default: ~/.reticulum)")
+    p.add_argument("--plugin-dir", action="append", default=None, help="plugin folder, can be repeated (default: ./plugins)")
+    p.add_argument("--token", default=os.environ.get("SAMVADA_TOKEN"),
+                   help="access token, required for non-loopback binds (or env SAMVADA_TOKEN)")
+    p.add_argument("-v", "--verbose", action="store_true")
+    a = p.parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        app = App(Path(a.storage_dir), [Path(d) for d in (a.plugin_dir or ["plugins"])], a.host, a.port,
+                  a.token, a.reticulum_config_dir)
+    except ValueError as exc:
+        p.error(str(exc))
+    asyncio.run(app.run())
+
+
+if __name__ == "__main__":
+    main()

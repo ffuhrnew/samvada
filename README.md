@@ -8,12 +8,24 @@ that external developers can use without touching the core.
 - **Everything else** (interface editor, audio calls, network visualiser, ping, maps, RNode flasher, ...) is a plugin.
 - **Three front ends, one API:** web (browser), text UI (terminal), desktop app (Linux, macOS, Windows).
 
-Status: design phase. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Status: M1 done. The core daemon (identity, LXMF messaging, announces, propagation, API, plugin host) works;
+the web, text and desktop front ends are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Try the skeleton
+## Run the core
 
     python -m venv .venv && . .venv/bin/activate
-    pip install -e ".[dev]" && pytest
+    pip install -e ".[dev]"
+    samvada --storage-dir ./storage        # API on http://127.0.0.1:8000/api/v1/status
+
+Uses Reticulum (RNS 1.6.2) with your normal config in `~/.reticulum`, or `--reticulum-config-dir`.
+Binding to anything but loopback needs `--token`. Plugins are found in `./plugins` (`--plugin-dir`, repeatable)
+and are off until you enable them: `curl -X POST -H 'Content-Type: application/json' localhost:8000/api/v1/plugins/ping/enable`.
+
+Note: since RNS 1.6 every new identity has to compute a proof-of-work stamp before its first announce goes out.
+That can take from seconds to a few minutes (longer on small boards) and happens only once; `GET /api/v1/status`
+shows `announce_ready`. Other nodes can only message you after they have seen that first announce.
+
+Tests: `pytest` (includes an end-to-end test with two real nodes over a local TCP link; skip it with `SAMVADA_SKIP_E2E=1`).
 
 ## Write a plugin
 
