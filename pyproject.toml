@@ -12,12 +12,17 @@ license = { file = "LICENSE" }
 
 [project.scripts]
 samvada = "samvada.__main__:main"
+samvada-tui = "samvada.tui.__main__:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+tui = ["textual>=0.80"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"samvada.tui" = ["*.tcss"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -136,7 +136,7 @@ A later option is running plugins as separate processes that speak the same HTTP
 - **M1** core on RNS 1.6.2 + LXMF: identity, send/receive, announces, propagation, SQLite, API + WebSocket, runtime plugin host (done; tested end to end with two real nodes)
 - **M2** web UI: conversations + announce list
 - **M3** NomadNet browser with Micron
-- **M4** text UI
+- **M4** text UI (first version done: conversations, network list, plugin pages, settings; page browser follows with M3)
 - **M5** desktop wrapper + CI builds for Linux, macOS, Windows
 - **M6** plugin docs, template, `samvada plugin new`
 - **M7** ports as plugins: interfaces, ping, calls, visualiser
