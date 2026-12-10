@@ -12,6 +12,24 @@ attached to the GitHub release **latest**. They contain their own Python; nothin
 
 All of them put a program `samvada` on the PATH: `samvada --help`. The apps look for exactly that program.
 
+## Running as a service (port 8000)
+
+For a core that runs all the time, install the package first, then run the service script that comes with it:
+
+| System | Command | Result |
+|---|---|---|
+| Linux (systemd) | `sudo /usr/share/samvada/install-service.sh` | service `samvada`, user `samvada`, folder `/opt/samvada` (`data`, `reticulum`, `plugins`, `ui`, `samvada.env` with the token, root only), port 8000 |
+| macOS (launchd) | `/usr/local/share/samvada/install-service.sh` (as your user, no sudo) | per-user background service, starts at login, data in `~/Library/Application Support/samvada-service`, port 8000 |
+
+Options (both): `--listen ADDRESS` (default `127.0.0.1`; `0.0.0.0` to reach the core from the network, the token protects
+it), `--port N`, `--ui-dir DIR` (a built samvada-web; on Linux `/opt/samvada/ui` is used automatically when it has an
+`index.html`). Running the script again updates the service and keeps token and data. Remove it with `--uninstall`
+(add `--purge` to delete token and data as well). The token is in `samvada.env`
+(`sudo grep SAMVADA_TOKEN /opt/samvada/samvada.env`). The scripts are in `packaging/service/`.
+
+Order for a desktop: 1. install the core package, 2. (optional) run the service script, 3. install samvada-app. The app
+can use the service (address `http://127.0.0.1:8000` + token) or start its own core from the installed program.
+
 Notes
 - The packages are **not signed**. Windows SmartScreen asks once ("More info → Run anyway"); on macOS use right-click →
   Open, or `sudo installer -pkg samvada-core-*.pkg -target /`. Signing needs a certificate / an Apple developer account.

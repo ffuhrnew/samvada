@@ -10,6 +10,7 @@ rm -rf "$root"; mkdir -p "$root/DEBIAN" "$root/usr/lib/samvada-core" "$root/usr/
 cp -a dist/samvada/. "$root/usr/lib/samvada-core/"
 ln -s ../lib/samvada-core/samvada "$root/usr/bin/samvada"
 cp LICENSE NOTICE "$root/usr/share/doc/samvada/"
+install -D -m 755 packaging/service/install-service-linux.sh "$root/usr/share/samvada/install-service.sh"
 size_kb=$(du -sk "$root/usr" | cut -f1)
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: samvada
