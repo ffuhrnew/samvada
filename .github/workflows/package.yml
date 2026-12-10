@@ -49,6 +49,8 @@ jobs:
         run: packaging/linux/build-deb.sh "$VERSION" "${{ matrix.arch }}"
       - name: Wrap (setup.exe)
         if: matrix.kind == 'exe'
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"   # Git Bash would turn the compiler option /DAppVersion=... into a file path
         run: |
           command -v iscc >/dev/null 2>&1 || choco install innosetup -y --no-progress
           ISCC="$(command -v iscc || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')"
