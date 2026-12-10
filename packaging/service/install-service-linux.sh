@@ -47,8 +47,9 @@ install -d -m 750 -o samvada -g samvada "$BASE/data" "$BASE/reticulum"
 # Token: created once, never printed to a log; root only. systemd reads it, the core gets it as SAMVADA_TOKEN.
 ENVFILE="$BASE/samvada.env"
 if [ ! -f "$ENVFILE" ]; then
-  umask 077
-  printf 'SAMVADA_TOKEN=%s\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$ENVFILE"
+  # A subshell keeps the strict umask local: the service file written below must stay readable by everyone.
+  ( umask 077
+    printf 'SAMVADA_TOKEN=%s\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$ENVFILE" )
 fi
 chmod 600 "$ENVFILE"; chown root:root "$ENVFILE"
 
@@ -79,6 +80,11 @@ ProtectSystem=full
 [Install]
 WantedBy=multi-user.target
 UNITEOF
+
+chmod 644 "$UNIT"
+
+# Serial devices (USB RNodes, /dev/ttyACM*, /dev/ttyUSB*) belong to the group dialout: let the service use them.
+getent group dialout >/dev/null && usermod -aG dialout samvada || true
 
 systemctl daemon-reload
 systemctl enable samvada >/dev/null 2>&1
