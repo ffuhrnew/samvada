@@ -4,7 +4,7 @@ A Reticulum / LXMF client with a deliberately small core and a plugin system
 that external developers can use without touching the core.
 
 - **Core** does what the NomadNet text client does: LXMF conversations, announce list,
-  Micron page browser, directory/favourites, propagation node handling, identity and settings.
+  hosting a NomadNet node (pages), Micron page browser, directory/favourites, propagation node handling, identity and settings.
 - **Everything else** (interface editor, audio calls, network visualiser, ping, maps, RNode flasher, ...) is a plugin.
 - **Three front ends, one API:** web (browser), text UI (terminal), desktop app (Linux, macOS, Windows).
 
@@ -22,8 +22,8 @@ Binding to anything but loopback needs `--token`. Plugins are found in `./plugin
 and are off until you enable them: `curl -X POST -H 'Content-Type: application/json' localhost:8000/api/v1/plugins/ping/enable`.
 
 Note: since RNS 1.6 every new identity has to compute a proof-of-work stamp before its first announce goes out.
-That can take from seconds to a few minutes (longer on small boards) and happens only once; `GET /api/v1/status`
-shows `announce_ready`. Other nodes can only message you after they have seen that first announce.
+The core requests the first announce right at startup; it goes out when the stamp is ready (seconds to a few
+minutes on small boards, once per identity) and `GET /api/v1/status` then shows `announce_ready`. Other nodes can only message you after they have seen that first announce.
 
 Front ends are separate repos and talk to the core only through its API:
 [samvada-tui](https://github.com/ffuhrnew/samvada-tui) (terminal) and

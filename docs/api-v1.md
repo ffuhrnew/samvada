@@ -3,7 +3,7 @@
 This is the contract between the core and everything that talks to it: front ends, scripts, bots, plugins' own clients.
 You do not need to read the core's source. The machine-readable part is [`openapi.json`](openapi.json);
 this page holds the rules that a schema cannot say. Status: **draft**, it is frozen as `1.0.0` when the
-planned core features (hosted node, page browser, see below) are in.
+remaining planned items (see below) are in.
 
 ## Connecting
 - HTTP + JSON under `/api/v1`, WebSocket at `/ws`. Default `127.0.0.1:8000`.
@@ -39,8 +39,25 @@ Plugins may emit more events with their own names (`<plugin>.<what>`); they arri
 Events are hints, not a log: after a reconnect, reload the lists you show.
 
 ## First announce
-A new identity computes a proof-of-work stamp (RNS 1.6) before it can announce; `status.announce_ready` shows when
-it is done. The core announces automatically once, right after that. Other nodes can message you only after they saw it.
+Reticulum 1.6 stamps every announce with a proof-of-work. It only starts computing the stamp when an announce is
+requested, so the core requests the first announce **right at startup**; Reticulum sends it by itself as soon as the stamp
+is ready (seconds, on small boards minutes, once per identity). `status.announce_ready` turns true at that moment.
+Other nodes can only message you after they have seen that announce. `POST /api/v1/announce` announces again.
+
+## Two names, hosted node
+A core has two names: `display_name` (the person; LXMF address, shown in chats; `PATCH /settings`) and the **node name**
+of its NomadNet node (`PATCH /node`). They are announced separately. The node is off by default; when enabled it
+serves the pages of `/api/v1/node/pages` (Micron files, names like `index.mu`; `index.mu` is created if missing) to anybody
+who opens a link to it, and is announced with the other announces. `GET /node` returns `enabled`, `name` and the node's
+destination `address`.
+
+## Page browser
+`GET /api/v1/pages/{node}?path=/page/index.mu` opens a page of a remote NomadNet node and returns its Micron text
+(`content`). Links on pages are followed by calling it again with another node/path. `POST` sends form fields and link
+variables (`{"path", "fields", "vars"}`, delivered to the node as `field_*` / `var_*` like NomadNet does). The call blocks
+while Reticulum finds a route and opens a link (up to about a minute); errors: `unknown_destination` 409 (no announce
+seen yet, a path request was sent, retry), `no_path` / `no_link` 504 (unreachable), `request_failed` / `bad_response` 502.
+Files and dynamic (non-page) answers are not supported yet.
 
 ## Versioning rules
 - The URL carries the major version (`/api/v1`). Inside v1 the core only **adds** (endpoints, optional fields, events).
@@ -48,10 +65,10 @@ it is done. The core announces automatically once, right after that. Other nodes
 - `GET /api/v1/status` returns `version` (core, SemVer) and `plugin_api` (integer, see plugin-api-v1.md).
 - The OpenAPI file's `info.version` is the API version, e.g. `1.0.0`; it changes with every addition (minor) or fix of the text (patch).
 
-## Planned before the freeze (not in the draft yet)
-- Two names: `display_name` (identity) and a hosted node name; the core hosts NomadNet pages and announces the node.
-- Page browser: fetch a NomadNet page / file from a node (`/api/v1/pages/{node}/{path}`), forms, identify.
+## Planned before the freeze
 - Access check as a replaceable part of the core (token now, RNS identity later as a plugin).
+- Page browser: file downloads, identify to a node, caching of pages.
+- Richer declarative UI nodes and plugin hooks (see plugin-api-v1.md).
 
 ## Writing a front end
 A minimal client is about 30 lines: see [`examples/minimal_client.py`](../examples/minimal_client.py).

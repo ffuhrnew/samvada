@@ -9,6 +9,7 @@ from aiohttp import web
 
 from .api import create_app
 from .events import EventBus
+from .pages import NodePages
 from .pluginhost import PluginHost
 from .store import Store
 
@@ -32,9 +33,11 @@ class App:
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.storage_dir / "samvada.db")
         self.bus = EventBus()
+        # Pages of the hosted NomadNet node: one folder, shared by the API (editing) and the engine (serving).
+        self.pages = NodePages(self.storage_dir / "pages")
         if engine is None:
             from .engine import Engine  # imported late so tests can run without starting Reticulum
-            engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir)
+            engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir, pages=self.pages)
         self.engine = engine
         self.host = PluginHost(plugin_dirs or [], self.bus, self.store, self.engine,
                                data_dir=self.storage_dir / "plugin-data")

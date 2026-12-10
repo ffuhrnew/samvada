@@ -9,7 +9,10 @@ from urllib.parse import urlparse
 from aiohttp import web, WSMsgType
 
 from . import PLUGIN_API_VERSION, __version__
-from .errors import UnknownDestination
+import asyncio
+
+from .errors import BrowseError, UnknownDestination
+from .pages import InvalidPageName, PageTooLarge
 from .pluginhost import PluginNotActive
 
 HASH_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -32,11 +35,16 @@ async def body_json(request: web.Request) -> dict:
     return data
 
 
-def _peer(request: web.Request) -> str:
-    h = request.match_info["peer"].lower()
+def _hash(request: web.Request, key: str) -> str:
+    """A 32 hex character destination hash from the URL, validated, lowercase."""
+    h = request.match_info[key].lower()
     if not HASH_RE.match(h):
         raise web.HTTPBadRequest(text=json.dumps({"error": "invalid_hash"}), content_type="application/json")
     return h
+
+
+def _peer(request: web.Request) -> str:
+    return _hash(request, "peer")
 
 
 def _is_public_ui(request: web.Request, core) -> bool:
@@ -90,6 +98,7 @@ async def status(request):
         "version": __version__, "plugin_api": PLUGIN_API_VERSION,
         "address": c.engine.address, "identity_hash": c.engine.identity_hash,
         "display_name": c.engine.display_name, "announce_ready": c.engine.announce_ready,
+        "node": {"enabled": c.engine.node_enabled, "name": c.engine.node_name, "address": c.engine.node_address},
         "plugins_active": sorted(c.host.active), "plugin_errors": c.host.errors})
 
 
@@ -204,6 +213,118 @@ async def put_contact(request):
 async def delete_contact(request):
     ok = request.app[CORE_KEY].store.delete_contact(_peer(request))
     return web.json_response({"deleted": ok})
+
+
+# ---- hosted NomadNet node (the core's second name) ---------------------------
+def _node_info(c) -> dict:
+    return {"enabled": c.engine.node_enabled, "name": c.engine.node_name, "address": c.engine.node_address}
+
+
+@routes.get("/api/v1/node")
+async def get_node(request):
+    return web.json_response(_node_info(request.app[CORE_KEY]))
+
+
+@routes.patch("/api/v1/node")
+async def patch_node(request):
+    """Rename the node and/or switch it on or off. A name change is announced with the next announce."""
+    c = request.app[CORE_KEY]
+    data = await body_json(request)
+    if "name" in data:
+        name = data["name"]
+        if not isinstance(name, str) or not 0 < len(name.strip()) <= 100:
+            return err(400, "invalid_node_name")
+        c.engine.set_node_name(name.strip())
+    if "enabled" in data:
+        if not isinstance(data["enabled"], bool):
+            return err(400, "invalid_request")
+        c.engine.set_node_enabled(data["enabled"])
+    return web.json_response(_node_info(c))
+
+
+def _page_name(request: web.Request) -> str:
+    name = request.match_info["name"]
+    try:
+        request.app[CORE_KEY].pages._path(name)        # validates the name, nothing else
+    except InvalidPageName:
+        raise web.HTTPBadRequest(text=json.dumps({"error": "invalid_page_name"}), content_type="application/json")
+    return name
+
+
+@routes.get("/api/v1/node/pages")
+async def node_pages(request):
+    return web.json_response(request.app[CORE_KEY].pages.listing())
+
+
+@routes.get("/api/v1/node/pages/{name}")
+async def node_page(request):
+    name = _page_name(request)
+    try:
+        content = request.app[CORE_KEY].pages.read(name).decode("utf-8", "replace")
+    except FileNotFoundError:
+        return err(404, "unknown_page")
+    return web.json_response({"name": name, "content": content})
+
+
+@routes.put("/api/v1/node/pages/{name}")
+async def put_node_page(request):
+    c = request.app[CORE_KEY]
+    name = _page_name(request)
+    data = await body_json(request)
+    if not isinstance(data.get("content"), str):
+        return err(400, "invalid_content")
+    try:
+        c.pages.write(name, data["content"])
+    except PageTooLarge:
+        return err(413, "page_too_large")
+    c.engine.pages_changed()                    # the running node must serve the new page right away
+    return web.json_response({"ok": True})
+
+
+@routes.delete("/api/v1/node/pages/{name}")
+async def delete_node_page(request):
+    c = request.app[CORE_KEY]
+    deleted = c.pages.delete(_page_name(request))
+    c.engine.pages_changed()
+    return web.json_response({"deleted": deleted})
+
+
+# ---- page browser (NomadNet client) ----------------------------------------------
+BROWSE_STATUS = {"no_path": 504, "no_link": 504, "request_failed": 502, "bad_response": 502}
+
+
+async def _browse(request: web.Request, path: str, fields: dict | None, variables: dict | None) -> web.Response:
+    c = request.app[CORE_KEY]
+    node = _hash(request, "node")
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > 200 or not path.isprintable():
+        return err(400, "invalid_path")
+    try:
+        # fetch_page blocks while Reticulum opens a link (seconds), so it runs in a worker thread, not in the event loop
+        body = await asyncio.get_running_loop().run_in_executor(
+            None, c.engine.fetch_page, node, path, fields, variables)
+    except UnknownDestination:
+        return err(409, "unknown_destination",
+                   "No announce from this node has been received yet. A path request was sent; try again shortly.")
+    except BrowseError as exc:
+        return err(BROWSE_STATUS.get(exc.code, 502), exc.code, exc.detail)
+    return web.json_response({"node": node, "path": path, "content": body.decode("utf-8", "replace")})
+
+
+@routes.get("/api/v1/pages/{node}")
+async def browse(request):
+    """Open a page of a remote node: `?path=/page/index.mu` (default). Links on pages are followed by calling this again."""
+    return await _browse(request, request.query.get("path", "/page/index.mu"), None, None)
+
+
+@routes.post("/api/v1/pages/{node}")
+async def browse_with_form(request):
+    """Same, but sends form fields and link variables: {"path": "...", "fields": {...}, "vars": {...}}."""
+    data = await body_json(request)
+    fields, variables = data.get("fields"), data.get("vars")
+    for part in (fields, variables):
+        if part is not None and (not isinstance(part, dict) or len(part) > 50):
+            return err(400, "invalid_request")
+    return await _browse(request, data.get("path", "/page/index.mu"), fields, variables)
 
 
 # ---- propagation ---------------------------------------------------------------

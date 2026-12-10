@@ -149,3 +149,46 @@ def test_without_ui_dir_everything_needs_token(tmp_path):
 def test_ui_dir_must_contain_index(tmp_path):
     with pytest.raises(ValueError):
         App(tmp_path / "s", [], ui_dir=tmp_path, engine=object())
+
+
+# ---- hosted node and page browser -------------------------------------------------------
+def test_node_settings_and_pages(tmp_path):
+    async def go():
+        core = build_app(tmp_path)
+        async with TestClient(TestServer(create_app(core))) as c:
+            node = await (await c.get("/api/v1/node")).json()
+            assert node == {"enabled": False, "name": "Test Node", "address": None}
+            node = await (await c.patch("/api/v1/node", json={"name": " My Node ", "enabled": True})).json()
+            assert node["name"] == "My Node" and node["enabled"] and node["address"]
+            assert (await c.patch("/api/v1/node", json={"name": ""})).status == 400
+            assert (await c.patch("/api/v1/node", json={"enabled": "yes"})).status == 400
+            assert (await (await c.get("/api/v1/status")).json())["node"]["name"] == "My Node"
+            # pages: write, list, read, delete; bad names never reach the file system
+            assert (await c.put("/api/v1/node/pages/index.mu", json={"content": ">Hi"})).status == 200
+            assert core.engine.pages_synced
+            assert [p["name"] for p in await (await c.get("/api/v1/node/pages")).json()] == ["index.mu"]
+            assert (await (await c.get("/api/v1/node/pages/index.mu")).json())["content"] == ">Hi"
+            assert (await c.get("/api/v1/node/pages/nope.mu")).status == 404
+            for bad in ("..%2Fx.mu", ".hidden.mu", "a.txt", "a b.mu"):
+                assert (await c.put(f"/api/v1/node/pages/{bad}", json={"content": "x"})).status in (400, 404), bad
+            assert (await c.put("/api/v1/node/pages/big.mu", json={"content": "x" * 300_000})).status == 413
+            assert (await (await c.delete("/api/v1/node/pages/index.mu")).json())["deleted"] is True
+    run(go())
+
+
+def test_page_browser(tmp_path):
+    node = "f" * 32
+
+    async def go():
+        core = build_app(tmp_path)
+        core.engine.remote_pages[(node, "/page/index.mu")] = ">Remote hello".encode()
+        async with TestClient(TestServer(create_app(core))) as c:
+            r = await (await c.get(f"/api/v1/pages/{node}")).json()
+            assert r == {"node": node, "path": "/page/index.mu", "content": ">Remote hello"}
+            assert (await c.get(f"/api/v1/pages/{node}?path=/page/none.mu")).status == 502
+            assert (await c.get(f"/api/v1/pages/{'9' * 32}")).status == 409       # never announced
+            assert (await c.get(f"/api/v1/pages/{node}?path=page/x.mu")).status == 400
+            assert (await c.get("/api/v1/pages/nothex")).status == 400
+            r = await c.post(f"/api/v1/pages/{node}", json={"path": "/page/index.mu", "fields": {"a": "1"}})
+            assert r.status == 200
+    run(go())

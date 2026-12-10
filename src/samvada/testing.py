@@ -46,6 +46,8 @@ class FakeEngine:
         self.watched: dict[str, int] = {}       # announce aspects plugins listen for -> number of listeners
         self.name = "Tester"
         self.known = {KNOWN_PEER}               # destinations with a known path; send() refuses all others
+        self.node_name, self.node_enabled, self.node_address = "Test Node", False, None
+        self.remote_pages: dict[tuple[str, str], bytes] = {}   # (node hash, path) -> page, for fetch_page()
 
     display_name = property(lambda self: self.name)
 
@@ -58,6 +60,22 @@ class FakeEngine:
     def announce(self) -> None: self.announced = True
     def watch_aspect(self, aspect: str) -> None: self.watched[aspect] = self.watched.get(aspect, 0) + 1
     def unwatch_aspect(self, aspect: str) -> None: self.watched[aspect] = self.watched.get(aspect, 1) - 1
+
+    # -- hosted node and page browser --------------------------------------------
+    def set_node_name(self, name: str) -> None: self.node_name = name
+    def set_node_enabled(self, enabled: bool) -> None:
+        self.node_enabled = enabled
+        self.node_address = "e" * 32 if enabled else None
+    def pages_changed(self) -> None: self.pages_synced = True
+    def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None) -> bytes:
+        """Serves pages put into `remote_pages`; an unknown node behaves like one that was never announced."""
+        from .errors import BrowseError
+        if not any(n == node_hash for n, _ in self.remote_pages):
+            raise UnknownDestination(node_hash)
+        try:
+            return self.remote_pages[(node_hash, path)]
+        except KeyError:
+            raise BrowseError("request_failed", "no such page")
 
     # -- paths ----------------------------------------------------------------
     def has_path(self, h: str) -> bool: return h in self.known
