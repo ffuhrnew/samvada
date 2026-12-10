@@ -8,7 +8,8 @@ version = "0.0.1"
 description = "Reticulum/LXMF client core with plugins and three front ends (web, text, desktop)"
 requires-python = ">=3.10"
 dependencies = ["rns==1.6.2", "lxmf>=1.3.2,<2", "aiohttp>=3.9"]
-license = { file = "LICENSE" }
+license = { text = "Apache-2.0" }
+license-files = ["LICENSE", "NOTICE"]
 
 [project.scripts]
 samvada = "samvada.__main__:main"

@@ -48,5 +48,7 @@ Copy `plugins/ping/`, edit `plugin.json` and `plugin.py`. A plugin is one Python
 
 ## License
 
-Reticulum License (the same terms as the Reticulum Network Stack: MIT plus two restrictions,
-no use in systems designed to harm people and no use for AI/ML training data). See `LICENSE`.
+Apache-2.0, see `LICENSE` and `NOTICE`. samvada builds on Reticulum and LXMF by Mark Qvist and shares the
+spirit of the Reticulum License (not for systems designed to harm people, not as AI/ML training data).
+We ask everyone who builds on samvada to respect that; it is a request, not a condition of the Apache License.
+Reticulum itself stays under its own license.
