@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+# Schema history. A database stores its position in `PRAGMA user_version`; on start every migration after that
+# position is applied in order. NEVER edit an existing entry: append a new one, so old databases upgrade cleanly.
 MIGRATIONS: list[str] = [
     # 1: initial schema
     """
@@ -53,11 +55,16 @@ MIGRATIONS: list[str] = [
 
 
 class Store:
+    """All persistent state of one core: settings, messages, announces, contacts, plugin key/value.
+
+    One SQLite connection shared by all threads (RNS callbacks run on their own threads), guarded by an RLock.
+    Calls are short and local, so blocking the event loop briefly is acceptable and keeps the code simple.
+    Values in `settings` and `plugin_kv` are JSON, so any JSON type can be stored."""
     def __init__(self, path: str | Path) -> None:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA journal_mode=WAL")   # readers never block the writer; survives crashes better
         self._migrate()
 
     # -- schema -----------------------------------------------------------
@@ -79,10 +86,12 @@ class Store:
             self._db.close()
 
     def _q(self, sql: str, args: tuple = ()) -> list[dict]:
+        """Run a SELECT and return rows as plain dicts."""
         with self._lock:
             return [dict(r) for r in self._db.execute(sql, args).fetchall()]
 
     def _x(self, sql: str, args: tuple = ()) -> int:
+        """Run a write, commit at once (no long transactions), return the number of affected rows."""
         with self._lock:
             cur = self._db.execute(sql, args)
             self._db.commit()
@@ -118,6 +127,8 @@ class Store:
         return rows[0] if rows else None
 
     def messages(self, peer: str, limit: int = 50, before: float | None = None) -> list[dict]:
+        """One page of a conversation, oldest first. `before` is a timestamp: pass the oldest one you have to
+        load older messages (keyset paging, stable while new messages arrive)."""
         if before is None:
             rows = self._q("SELECT * FROM messages WHERE peer=? ORDER BY timestamp DESC, id DESC LIMIT ?",
                            (peer, limit))
@@ -127,6 +138,8 @@ class Store:
         return list(reversed(rows))
 
     def conversations(self) -> list[dict]:
+        """One row per peer: unread count, last message and a display name, newest conversation first.
+        The per-peer lookup is a small N+1 query; fine for hundreds of peers on a local SQLite file."""
         rows = self._q(
             "SELECT m.peer AS peer, MAX(m.timestamp) AS last_timestamp, "
             " SUM(CASE WHEN m.direction='in' AND m.is_read=0 THEN 1 ELSE 0 END) AS unread, "
@@ -152,6 +165,7 @@ class Store:
     # -- announces --------------------------------------------------------
     def upsert_announce(self, destination_hash: str, aspect: str, identity_hash: str | None,
                         display_name: str | None, hops: int | None) -> None:
+        # Insert or refresh. COALESCE keeps a known name when a later announce carries none.
         now = time.time()
         self._x("INSERT INTO announces (destination_hash, aspect, identity_hash, display_name, hops, first_seen, last_seen) "
                 "VALUES (?,?,?,?,?,?,?) ON CONFLICT(destination_hash) DO UPDATE SET "

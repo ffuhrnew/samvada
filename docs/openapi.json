@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "samvada core API",
-  "version": "1.0.0-draft.4",
+  "version": "1.0.0",
   "description": "HTTP API of the samvada core. All front ends and plugins use only this. Auth: `Authorization: Bearer <token>` (or `?token=`) when the core has a token. Errors: `{\"error\": code, \"detail\": text}`. See docs/api-v1.md for the event stream and the rules of the contract.",
   "license": {
    "name": "Apache-2.0",

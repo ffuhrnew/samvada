@@ -1,4 +1,4 @@
-# samvada plugin API v1 (draft)
+# samvada plugin API v1
 
 A plugin is a folder with two files. It runs **inside** the core process with the rights of the core, so enable only
 plugins you trust. Plugins are found in the plugin folders (`--plugin-dir`, repeatable) and in the Python entry-point

@@ -1,3 +1,4 @@
+"""Command line entry point: `samvada` or `python -m samvada`. Only parses options and starts App."""
 from __future__ import annotations
 import argparse
 import asyncio

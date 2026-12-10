@@ -30,6 +30,7 @@ class KV:
 
 
 class LxmfFacade:
+    """Messaging for plugins: send, and read conversations/announces. Reads go straight to the store."""
     def __init__(self, store: Any, backend: Backend) -> None:
         self._s, self._b = store, backend
 
@@ -87,6 +88,8 @@ class RnsFacade:
 
 @dataclass
 class Context:
+    """The single object every plugin function receives first. Everything a plugin may use hangs off it:
+    event bus, kv storage, lxmf, rns, a private storage folder, a logger and its config."""
     plugin_name: str
     bus: EventBus
     kv: KV | None = None

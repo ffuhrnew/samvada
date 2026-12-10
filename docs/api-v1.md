@@ -1,9 +1,10 @@
-# samvada core API v1 (draft)
+# samvada core API v1
 
 This is the contract between the core and everything that talks to it: front ends, scripts, bots, plugins' own clients.
 You do not need to read the core's source. The machine-readable part is [`openapi.json`](openapi.json);
-this page holds the rules that a schema cannot say. Status: **draft**, it is frozen as `1.0.0` when the
-remaining planned items (see below) are in.
+this page holds the rules that a schema cannot say. Status: **1.0.0, frozen**. From here on v1 only
+grows (new endpoints, new optional fields, new event names); nothing is removed or changes meaning. A breaking change
+would be a new `/api/v2`. Clients must ignore fields and events they do not know.
 
 ## Connecting
 - HTTP + JSON under `/api/v1`, WebSocket at `/ws`. Default `127.0.0.1:8000`.

@@ -15,10 +15,12 @@ log = logging.getLogger("samvada.plugins")
 
 
 class PluginNotActive(Exception):
+    """Raised when a page, action or route of a plugin is requested while that plugin is disabled."""
     pass
 
 
 class _Active:
+    """Runtime state of one enabled plugin: its context plus what must be undone on disable."""
     def __init__(self, loaded: LoadedPlugin, ctx: Context) -> None:
         self.loaded, self.ctx = loaded, ctx
         self.unsubs: list[Callable[[], None]] = []
@@ -26,6 +28,8 @@ class _Active:
 
 
 def _match(template: str, path: str) -> dict[str, str] | None:
+    """Match a request path against a route template such as "/items/{id}"; returns the {param: value} dict
+    or None. Segment-wise and exact, no regexes, so plugin authors get predictable behaviour."""
     t = [x for x in template.strip("/").split("/") if x != ""]
     p = [x for x in path.strip("/").split("/") if x != ""]
     if len(t) != len(p):
@@ -44,6 +48,8 @@ async def _maybe_await(value: Any) -> Any:
 
 
 class PluginHost:
+    """Owns every plugin's life cycle. All plugins found are *available*; only those the user enabled
+    (persisted in the `plugins_enabled` setting) are *active*. Disabled plugins run no code at all."""
     def __init__(self, plugin_dirs: list[Path], bus: EventBus, store: Any, backend: Any,
                  data_dir: Path | None = None) -> None:
         self.dirs, self.bus, self.store, self.backend = plugin_dirs, bus, store, backend
@@ -62,6 +68,7 @@ class PluginHost:
         return list(self.store.get_setting("plugins_enabled", []))
 
     def start(self) -> None:
+        """Called once at startup: discover plugins and re-activate the ones that were enabled before."""
         self.discover()
         for name in self.enabled_names:
             if name in self.available:
@@ -81,6 +88,8 @@ class PluginHost:
 
     # -- activation ---------------------------------------------------------
     def activate(self, name: str) -> None:
+        """Build the plugin's Context and wire its decorators (events, announce listeners) to the bus.
+        Subscriptions are collected in `act.unsubs` so deactivate can undo exactly what was done here."""
         if name in self.active:
             return
         lp = self.available[name]
@@ -106,6 +115,7 @@ class PluginHost:
         log.info("plugin %s enabled", name)
 
     def deactivate(self, name: str) -> None:
+        """Reverse of activate. A failing on_stop is logged but must not keep the plugin half-enabled."""
         act = self.active.pop(name, None)
         if not act:
             return
@@ -122,6 +132,7 @@ class PluginHost:
 
     # -- what front ends need -------------------------------------------------
     def listing(self) -> list[dict]:
+        """For GET /plugins: every available plugin; pages are only listed for active ones."""
         out = []
         for name, lp in sorted(self.available.items()):
             m = lp.manifest
@@ -133,6 +144,7 @@ class PluginHost:
         return out
 
     def sidebar(self) -> list[dict]:
+        """Pages of all active plugins, flat; front ends use it to build their navigation."""
         return [{"plugin": n, "path": p, "title": t, "icon": i}
                 for n, a in self.active.items() for p, t, i, _ in a.loaded.plugin.reg.pages]
 
@@ -142,6 +154,7 @@ class PluginHost:
         return self.active[name]
 
     async def render_page(self, name: str, path: str) -> dict:
+        """Call a plugin page function and return its UI description as a plain dict (see ui.py)."""
         act = self._get(name)
         for p, title, _icon, fn in act.loaded.plugin.reg.pages:
             if p.strip("/") == path.strip("/"):
@@ -153,6 +166,8 @@ class PluginHost:
         raise KeyError(path)
 
     async def run_action(self, name: str, action_id: str, values: dict) -> dict:
+        """Run a button/form action. A Page result replaces the page in the front end, a dict is merged into
+        the reply, anything else is just "ok"."""
         act = self._get(name)
         fn = act.loaded.plugin.reg.actions.get(action_id)
         if fn is None:
@@ -165,6 +180,7 @@ class PluginHost:
         return {"ok": True}
 
     def find_route(self, name: str, method: str, path: str):
+        """Look up a custom HTTP route a plugin registered; returns (context, handler, params) or None."""
         act = self._get(name)
         for m, template, fn in act.loaded.plugin.reg.routes:
             params = _match(template, path)

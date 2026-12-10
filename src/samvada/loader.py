@@ -13,12 +13,14 @@ from .plugin import Plugin
 
 @dataclass
 class LoadedPlugin:
+    """A plugin found on disk or via entry point: its manifest (plugin.json), the Plugin object, where it came from."""
     manifest: dict[str, Any]
     plugin: Plugin
     source: str
 
 
 def _check(manifest: dict[str, Any], where: str) -> None:
+    """Reject plugins with an incomplete manifest or for another plugin API major version (fail early, clearly)."""
     for key in ("name", "version", "api"):
         if key not in manifest:
             raise ValueError(f"{where}: manifest is missing {key!r}")
@@ -27,6 +29,7 @@ def _check(manifest: dict[str, Any], where: str) -> None:
 
 
 def load_folder(folder: Path) -> LoadedPlugin:
+    """Load folder/plugin.json + folder/plugin.py. The module must expose `plugin = Plugin(...)`."""
     manifest = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
     _check(manifest, str(folder))
     spec = importlib.util.spec_from_file_location(f"samvada_plugin_{manifest['name']}", folder / "plugin.py")
@@ -39,6 +42,8 @@ def load_folder(folder: Path) -> LoadedPlugin:
 
 
 def discover(dirs: list[Path]) -> tuple[list[LoadedPlugin], list[str]]:
+    """Find all plugins: sub-folders of the given dirs, then installed packages in the `samvada.plugins`
+    entry-point group. A broken plugin is reported in the error list and skipped; it never stops the core."""
     loaded, errors = [], []
     for base in dirs:
         if not base.is_dir():

@@ -19,9 +19,12 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 class App:
+    """Composition root: creates store, event bus, engine and plugin host and runs the HTTP server.
+    Everything is injectable (engine, access) so tests can run the full API without a real Reticulum stack."""
     def __init__(self, storage_dir: Path, plugin_dirs: list[Path] | None = None, host: str = "127.0.0.1",
                  port: int = 8000, token: str | None = None, reticulum_config_dir: str | None = None,
                  engine=None, ui_dir: Path | None = None, access: Access | None = None) -> None:
+        # Safety first: reachable from the network without a token would hand the identity to anyone.
         if host not in LOOPBACK and not token:
             raise ValueError("Binding to a non-loopback address requires an access token (--token).")
         # Optional web front end (e.g. samvada-web's dist/). The core only serves its files; it never depends on them.
@@ -47,6 +50,7 @@ class App:
                                data_dir=self.storage_dir / "plugin-data")
 
     async def run(self) -> None:
+        """Start everything, serve until SIGINT/SIGTERM, then shut down in reverse order."""
         loop = asyncio.get_running_loop()
         self.engine.start(loop)
         self.host.start()

@@ -9,6 +9,8 @@ log = logging.getLogger("samvada.events")
 
 
 class EventBus:
+    """Publish/subscribe inside the core process. Handlers may be plain functions or coroutines and run in
+    order. The WebSocket endpoint uses subscribe_all to forward every event to connected front ends."""
     def __init__(self) -> None:
         self._subs: dict[str, list[Callable[..., Any]]] = defaultdict(list)
         self._all: list[Callable[[str, dict], Any]] = []
@@ -28,6 +30,8 @@ class EventBus:
         return lambda: self._all.remove(fn) if fn in self._all else None
 
     async def emit(self, name: str, payload: dict | None = None) -> None:
+        """Deliver to name-specific subscribers first, then to the catch-all ones. Iterates over copies so a
+        handler may (un)subscribe while running."""
         payload = payload or {}
         for fn in list(self._subs.get(name, [])):
             await self._call(name, fn, payload)
