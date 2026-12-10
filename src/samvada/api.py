@@ -63,13 +63,9 @@ async def guard(request: web.Request, handler):
     origin = request.headers.get("Origin")
     if origin and urlparse(origin).netloc != request.host:
         return err(403, "cross_origin")
-    if core.token and not _is_public_ui(request, core):
-        supplied = request.headers.get("Authorization", "").removeprefix("Bearer ").strip() \
-            or request.query.get("token", "")
-        if supplied != core.token:
-            return err(401, "unauthorized")
-    elif core.loopback_only and request.host.split(":")[0] not in ("127.0.0.1", "localhost", "[::1]"):
-        return err(403, "bad_host")  # DNS rebinding protection
+    denied = core.access.check(request, _is_public_ui(request, core))     # see auth.py; replaceable
+    if denied:
+        return err(401 if denied == "unauthorized" else 403, denied)
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.can_read_body \
             and not request.content_type == "application/json":
         return err(415, "json_required")

@@ -8,6 +8,7 @@ from pathlib import Path
 from aiohttp import web
 
 from .api import create_app
+from .auth import Access, TokenAccess
 from .events import EventBus
 from .pages import NodePages
 from .pluginhost import PluginHost
@@ -20,7 +21,7 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 class App:
     def __init__(self, storage_dir: Path, plugin_dirs: list[Path] | None = None, host: str = "127.0.0.1",
                  port: int = 8000, token: str | None = None, reticulum_config_dir: str | None = None,
-                 engine=None, ui_dir: Path | None = None) -> None:
+                 engine=None, ui_dir: Path | None = None, access: Access | None = None) -> None:
         if host not in LOOPBACK and not token:
             raise ValueError("Binding to a non-loopback address requires an access token (--token).")
         # Optional web front end (e.g. samvada-web's dist/). The core only serves its files; it never depends on them.
@@ -30,6 +31,8 @@ class App:
         self.storage_dir = Path(storage_dir)
         self.host_addr, self.port, self.token = host, port, token
         self.loopback_only = host in LOOPBACK
+        # Who may use the API. Replaceable: pass another `Access` object (see auth.py).
+        self.access: Access = access or TokenAccess(token, self.loopback_only)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.store = Store(self.storage_dir / "samvada.db")
         self.bus = EventBus()
