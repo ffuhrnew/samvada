@@ -54,5 +54,7 @@ Own identity/destinations for a plugin, links and requests, an announce hook tha
 richer UI nodes (button, progress, key/value, list, select options, auto-refresh), enforced permissions.
 Until then a plugin cannot do these things. They will be added without breaking `api: 1` where possible.
 
-## Example
-`plugins/ping/` is a complete small plugin (page, form, action, route).
+## Example and testing
+`src/samvada/example_plugins/ping/` (also reachable as `plugins/ping/`) is a complete small plugin (page, form, action, route).
+To test your plugin or front end without Reticulum use `samvada.testing`: `build_app(tmp_path, plugin_dirs=[...])` gives a real
+core (store, API, plugin host) with a fake engine; `EXAMPLE_PLUGINS` is the folder with the bundled example plugins.

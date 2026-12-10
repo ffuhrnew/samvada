@@ -31,6 +31,8 @@ Front ends are separate repos and talk to the core only through its API:
 `dist/` folder: `samvada --ui-dir /path/to/samvada-web/dist` (or env `SAMVADA_UI_DIR`). The page itself is public,
 every API call needs the token.
 
+Testing your own front end or plugin: `samvada.testing` (a real core with a fake engine, no Reticulum needed), see its docstring.
+
 Tests: `pytest` (includes an end-to-end test with two real nodes over a local TCP link; skip it with `SAMVADA_SKIP_E2E=1`).
 
 ## Write a plugin
