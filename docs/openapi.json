@@ -1,0 +1,1297 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "samvada core API",
+  "version": "1.0.0-draft",
+  "description": "HTTP API of the samvada core. All front ends and plugins use only this. Auth: `Authorization: Bearer <token>` (or `?token=`) when the core has a token. Errors: `{\"error\": code, \"detail\": text}`. See docs/api-v1.md for the event stream and the rules of the contract.",
+  "license": {
+   "name": "Apache-2.0",
+   "url": "https://www.apache.org/licenses/LICENSE-2.0"
+  }
+ },
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
+ "paths": {
+  "/api/v1/status": {
+   "get": {
+    "tags": [
+     "core"
+    ],
+    "summary": "Core state: version, own address, name, whether the first announce is possible",
+    "responses": {
+     "200": {
+      "description": "Status",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Status"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/settings": {
+   "get": {
+    "tags": [
+     "core"
+    ],
+    "summary": "Read settings",
+    "responses": {
+     "200": {
+      "description": "Settings",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Settings"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   },
+   "patch": {
+    "tags": [
+     "core"
+    ],
+    "summary": "Change display name and/or announce interval",
+    "responses": {
+     "200": {
+      "description": "Settings",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Settings"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     },
+     "400": {
+      "description": "invalid_display_name | invalid_announce_interval"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+         },
+         "announce_interval_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/announce": {
+   "post": {
+    "tags": [
+     "core"
+    ],
+    "summary": "Send an announce now",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/conversations": {
+   "get": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "List conversations, newest first",
+    "responses": {
+     "200": {
+      "description": "Conversations",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Conversation"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/conversations/{peer}": {
+   "delete": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Delete a conversation and its messages",
+    "responses": {
+     "200": {
+      "description": "Count",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deleted": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/conversations/{peer}/messages": {
+   "get": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Messages of a conversation, oldest first within the page",
+    "responses": {
+     "200": {
+      "description": "Messages",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Message"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 50,
+       "minimum": 1,
+       "maximum": 500
+      }
+     },
+     {
+      "name": "before",
+      "in": "query",
+      "schema": {
+       "type": "number"
+      },
+      "description": "Only messages older than this unix timestamp (paging)"
+     }
+    ]
+   },
+   "post": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Send a message",
+    "responses": {
+     "200": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Message"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     },
+     "409": {
+      "description": "unknown_destination (no announce seen yet, a path request was sent) | cannot_send"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "content"
+        ],
+        "properties": {
+         "content": {
+          "type": "string",
+          "maxLength": 100000
+         },
+         "title": {
+          "type": "string",
+          "maxLength": 1000
+         },
+         "method": {
+          "enum": [
+           "direct",
+           "opportunistic",
+           "propagated"
+          ],
+          "default": "direct"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/conversations/{peer}/read": {
+   "post": {
+    "tags": [
+     "messages"
+    ],
+    "summary": "Mark incoming messages as read",
+    "responses": {
+     "200": {
+      "description": "Count",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "marked": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/announces": {
+   "get": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Heard announces (peers, nodes, propagation nodes)",
+    "responses": {
+     "200": {
+      "description": "Announces",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Announce"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "aspect",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Substring of name or hash"
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "default": 200,
+       "maximum": 1000
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/directory": {
+   "get": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Contacts / favourites",
+    "responses": {
+     "200": {
+      "description": "Contacts",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/Contact"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/directory/{peer}": {
+   "put": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Create or update a contact",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "maxLength": 100
+         },
+         "favourite": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Delete a contact",
+    "responses": {
+     "200": {
+      "description": "Result",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "deleted": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "peer",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/propagation": {
+   "get": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Propagation node in use and sync progress",
+    "responses": {
+     "200": {
+      "description": "State",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Propagation"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Set the propagation node (null clears)",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "node": {
+          "oneOf": [
+           {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "description": "16-byte Reticulum destination hash, lowercase hex"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/propagation/sync": {
+   "post": {
+    "tags": [
+     "network"
+    ],
+    "summary": "Fetch waiting messages from the propagation node",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/plugins": {
+   "get": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Plugins found, their state and sidebar pages",
+    "responses": {
+     "200": {
+      "description": "Plugins",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PluginListing"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/plugins/{name}/enable": {
+   "post": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Enable a plugin",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     },
+     "404": {
+      "description": "unknown_plugin"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/plugins/{name}/disable": {
+   "post": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Disable a plugin",
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/plugins/{name}/page": {
+   "get": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Declarative UI page of a plugin",
+    "responses": {
+     "200": {
+      "description": "Page",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Page"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     },
+     "404": {
+      "description": "plugin_not_active | unknown_page"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "path",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "default": "/"
+      }
+     }
+    ]
+   }
+  },
+  "/api/v1/plugins/{name}/actions/{action}": {
+   "post": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Run a plugin action (form submit); body = form values",
+    "responses": {
+     "200": {
+      "description": "Action result",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     },
+     "404": {
+      "description": "plugin_not_active | unknown_action"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "action",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/plugins/{name}/api/{tail}": {
+   "x-any-method": true,
+   "get": {
+    "tags": [
+     "plugins"
+    ],
+    "summary": "Routes defined by the plugin itself (any method). Shape is plugin specific.",
+    "responses": {
+     "200": {
+      "description": "Plugin defined",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    },
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "tail",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ]
+   }
+  },
+  "/ws": {
+   "get": {
+    "tags": [
+     "events"
+    ],
+    "summary": "WebSocket event stream, see docs/api-v1.md for the events",
+    "responses": {
+     "200": {
+      "description": "Switching protocols"
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer"
+   }
+  },
+  "schemas": {
+   "Status": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "string"
+     },
+     "plugin_api": {
+      "type": "integer"
+     },
+     "address": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "identity_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "display_name": {
+      "type": "string"
+     },
+     "announce_ready": {
+      "type": "boolean",
+      "description": "false while the proof-of-work stamp of a new identity is still computed"
+     },
+     "plugins_active": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "plugin_errors": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Settings": {
+    "type": "object",
+    "properties": {
+     "display_name": {
+      "type": "string"
+     },
+     "announce_interval_minutes": {
+      "type": "integer",
+      "description": "0 = no periodic announce"
+     }
+    }
+   },
+   "Message": {
+    "type": "object",
+    "properties": {
+     "hash": {
+      "type": "string"
+     },
+     "peer": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "direction": {
+      "enum": [
+       "in",
+       "out"
+      ]
+     },
+     "source": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "destination": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "title": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string",
+      "description": "outbound | sent | delivered | failed | received ..."
+     },
+     "method": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "timestamp": {
+      "type": "number"
+     }
+    }
+   },
+   "Conversation": {
+    "type": "object",
+    "properties": {
+     "peer": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "last_timestamp": {
+      "type": "number"
+     },
+     "unread": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "last_content": {
+      "type": "string"
+     },
+     "last_direction": {
+      "enum": [
+       "in",
+       "out"
+      ]
+     },
+     "last_state": {
+      "type": "string"
+     }
+    }
+   },
+   "Announce": {
+    "type": "object",
+    "properties": {
+     "destination_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "aspect": {
+      "type": "string",
+      "description": "e.g. lxmf.delivery, nomadnetwork.node, lxmf.propagation"
+     },
+     "identity_hash": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "display_name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "hops": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "first_seen": {
+      "type": "number"
+     },
+     "last_seen": {
+      "type": "number"
+     }
+    }
+   },
+   "Contact": {
+    "type": "object",
+    "properties": {
+     "destination_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "16-byte Reticulum destination hash, lowercase hex"
+     },
+     "name": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "favourite": {
+      "type": "integer"
+     },
+     "created": {
+      "type": "number"
+     }
+    }
+   },
+   "Propagation": {
+    "type": "object",
+    "properties": {
+     "node": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "state": {
+      "type": "integer"
+     },
+     "progress": {
+      "type": "number"
+     }
+    }
+   },
+   "PluginListing": {
+    "type": "object",
+    "properties": {
+     "plugins": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "version": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "description": {
+         "type": "string"
+        },
+        "permissions": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "pages": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        }
+       }
+      }
+     },
+     "sidebar": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "plugin": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "icon": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "errors": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    }
+   },
+   "Page": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "children": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/UiNode"
+      }
+     }
+    }
+   },
+   "UiNode": {
+    "description": "Declarative UI node, the front end draws it. `type` selects the shape.",
+    "type": "object",
+    "required": [
+     "type"
+    ],
+    "properties": {
+     "type": {
+      "enum": [
+       "heading",
+       "text",
+       "micron",
+       "table",
+       "form"
+      ]
+     }
+    },
+    "additionalProperties": true
+   }
+  }
+ }
+}
