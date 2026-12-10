@@ -56,3 +56,4 @@ We ask everyone who builds on samvada to respect that; it is a request, not a co
 Reticulum itself stays under its own license.
 
 See also [docs/sidecar.md](docs/sidecar.md) for running the core as a sidecar of a desktop app.
+See [docs/install.md](docs/install.md) for installable packages (.deb, setup .exe, .pkg/.dmg).

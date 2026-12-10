@@ -1,0 +1,83 @@
+# What: build installable packages of the core: .deb (Linux amd64+arm64), setup .exe (Windows x64),
+#       .pkg inside a .dmg (macOS arm64 + x86_64). Attached to the GitHub release "latest" (or to the tag).
+# Why:  the core is a program like any other: users install it (apt / setup / pkg) and the desktop app starts it
+#       as a sidecar. The core's source is not touched: PyInstaller freezes it as it is.
+# How:  start by hand (Actions -> package -> Run workflow) or push a tag v*. Each job: install the core + PyInstaller,
+#       freeze packaging/samvada.spec, wrap it for the OS, then run packaging/smoke.py against the *built* program
+#       (sidecar start, token, plugin, clean stop) and only then upload.
+name: package
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: ["packaging/**"]   # builds and tests only; publishing happens only for tags and manual runs
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux is built on the oldest runner image so the program runs on older glibc too (Debian 12+, Ubuntu 22.04+).
+          - { os: ubuntu-22.04,     kind: deb, arch: amd64 }
+          - { os: ubuntu-22.04-arm, kind: deb, arch: arm64 }
+          - { os: windows-latest,   kind: exe, arch: x64 }
+          - { os: macos-latest,     kind: pkg, arch: arm64 }
+          - { os: macos-15-intel,   kind: pkg, arch: x86_64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install core and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller .
+      - name: Freeze
+        run: |
+          echo "VERSION=$(python -c 'import samvada; print(samvada.__version__)')" >> "$GITHUB_ENV"
+          python -m PyInstaller --noconfirm --distpath dist --workpath build/pyi packaging/samvada.spec
+      - name: Smoke test the frozen program
+        run: python packaging/smoke.py dist/samvada/samvada${{ matrix.kind == 'exe' && '.exe' || '' }}
+      - name: Wrap (deb)
+        if: matrix.kind == 'deb'
+        run: packaging/linux/build-deb.sh "$VERSION" "${{ matrix.arch }}"
+      - name: Wrap (setup.exe)
+        if: matrix.kind == 'exe'
+        run: |
+          command -v iscc >/dev/null 2>&1 || choco install innosetup -y --no-progress
+          ISCC="$(command -v iscc || echo '/c/Program Files (x86)/Inno Setup 6/ISCC.exe')"
+          "$ISCC" "/DAppVersion=$VERSION" packaging/windows/samvada.iss
+      - name: Wrap (pkg + dmg)
+        if: matrix.kind == 'pkg'
+        run: packaging/macos/build-pkg.sh "$VERSION" "${{ matrix.arch }}"
+      - name: Smoke test the installed deb
+        if: matrix.kind == 'deb'
+        run: |
+          sudo apt-get install -y ./dist-pkg/*.deb
+          python packaging/smoke.py /usr/bin/samvada
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samvada-${{ matrix.kind }}-${{ matrix.arch }}
+          path: dist-pkg/*
+
+  # One job publishes everything, so the five build jobs do not race to create the same release.
+  release:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+          files: packages/*
+          make_latest: true
