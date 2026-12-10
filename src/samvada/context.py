@@ -15,6 +15,7 @@ class Backend(Protocol):
     def has_path(self, destination_hash: str) -> bool: ...
     def request_path(self, destination_hash: str) -> None: ...
     def hops_to(self, destination_hash: str) -> int | None: ...
+    def announce(self) -> None: ...
 
 
 class KV:
@@ -43,8 +44,41 @@ class LxmfFacade:
 
 
 class RnsFacade:
-    def __init__(self, backend: Backend) -> None:
+    """Reticulum access for plugins: simple helpers, plus the full Reticulum API as an escape hatch."""
+
+    def __init__(self, backend: Backend, storage_path: Path | None = None) -> None:
         self._b = backend
+        self._storage = storage_path
+        self._identity: Any = None
+
+    @property
+    def lib(self) -> Any:
+        """The `RNS` module itself. Use it for everything the helpers do not cover: your own destinations, links,
+        resources, request handlers. Plugins run inside the core process, so this is the real Reticulum instance.
+        Clean up what you create when the plugin is disabled (register a function with `@plugin.on_stop`)."""
+        import RNS
+        return RNS
+
+    def identity(self) -> Any:
+        """This plugin's OWN Reticulum identity (an `RNS.Identity`), created on first use and kept in the plugin's
+        storage folder. It is separate from the core's identity, so a plugin can have its own address."""
+        if self._identity is None:
+            if self._storage is None:
+                raise RuntimeError("this plugin has no storage folder")
+            RNS = self.lib
+            path = self._storage / "identity"
+            if path.exists():
+                self._identity = RNS.Identity.from_file(str(path))
+            else:
+                self._storage.mkdir(parents=True, exist_ok=True)
+                self._identity = RNS.Identity()
+                self._identity.to_file(str(path))
+                path.chmod(0o600)               # it is a private key
+        return self._identity
+
+    def announce(self) -> None:
+        """Ask the core to announce now (the same as POST /api/v1/announce)."""
+        self._b.announce()
 
     def has_path(self, destination_hash: str) -> bool: return self._b.has_path(destination_hash)
     def request_path(self, destination_hash: str) -> None: self._b.request_path(destination_hash)

@@ -88,7 +88,7 @@ class PluginHost:
         if storage:
             storage.mkdir(parents=True, exist_ok=True)
         ctx = Context(plugin_name=name, bus=self.bus, kv=KV(self.store, name),
-                      lxmf=LxmfFacade(self.store, self.backend), rns=RnsFacade(self.backend),
+                      lxmf=LxmfFacade(self.store, self.backend), rns=RnsFacade(self.backend, storage),
                       storage_path=storage, log=logging.getLogger(f"samvada.plugin.{name}"))
         act = _Active(lp, ctx)
         reg = lp.plugin.reg
@@ -109,6 +109,11 @@ class PluginHost:
         act = self.active.pop(name, None)
         if not act:
             return
+        for fn in act.loaded.plugin.reg.stop:       # let the plugin clean up its own links and destinations first
+            try:
+                fn(act.ctx)
+            except Exception:
+                log.exception("on_stop of plugin %s failed", name)
         for unsub in act.unsubs:
             unsub()
         for aspect in act.watched:

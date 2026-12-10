@@ -45,14 +45,35 @@ All handlers get `ctx` first.
 
 ## Declarative UI (`samvada.ui`)
 Pages are trees of nodes; every front end draws them itself, so one plugin shows up in the web, text and any other UI.
-Nodes: `Heading(text)`, `Text(text)`, `Micron(source)`, `Table(columns, rows)`, `Form(action, fields, submit)` with
-`Field(name, label, kind)` where kind is `text | number | checkbox` (`select` is declared but has no options yet).
+Front ends ignore node types and keys they do not know, so nodes can be added later without breaking old front ends.
+
+| Node | Shape |
+|---|---|
+| `Heading(text)`, `Text(text)`, `Micron(source)` | text blocks |
+| `Table(columns, rows)` | a table |
+| `KeyValue([(key, value), ...])` | labelled facts |
+| `Bullets([text, ...])` | a plain list |
+| `Progress(value 0..1 or None, label)` | a progress bar |
+| `Divider()` | a separator |
+| `Button(label, action, values)` | runs `@plugin.action(action)` with `values`, no form needed |
+| `Form(action, fields, submit)` | a form; the action gets the values by field name |
+| `Field(name, label, kind, options, default, help)` | `kind`: `text`, `number`, `multiline`, `password`, `checkbox`, `select` (options: strings or `(value, label)` pairs, sent as `[{"value","label"}]`) |
+| `Page(title, children, refresh_seconds)` | `refresh_seconds > 0`: the front end reloads the page that often |
+
 The JSON form of a page is `GET /api/v1/plugins/{name}/page`.
 
-## Not available yet (planned for the freeze)
-Own identity/destinations for a plugin, links and requests, an announce hook that can add data to the core's own announce,
-richer UI nodes (button, progress, key/value, list, select options, auto-refresh), enforced permissions.
-Until then a plugin cannot do these things. They will be added without breaking `api: 1` where possible.
+## Own identity and full Reticulum access
+- `ctx.rns.identity()` is the plugin's **own** `RNS.Identity` (created on first use, stored in the plugin's folder, mode 600),
+  separate from the core's, so a plugin can have its own address.
+- `ctx.rns.lib` is the `RNS` module. Use it for anything the helpers do not cover: your own destinations (aspects of your
+  choice), links, request handlers, resources. Plugins run inside the core process, so this is the real Reticulum instance.
+- `@plugin.on_stop` registers a plain function `fn(ctx)` that runs when the plugin is disabled; close your links and
+  deregister your destinations there.
+- `ctx.rns.announce()` asks the core to announce; the core emits `announce.sent` after every announce (`@plugin.on("announce.sent")`).
+
+## Not available yet
+Enforced permissions, hot-reloading a changed plugin without a restart, plugin-provided front end code (by design: UIs
+come only from nodes).
 
 ## Example and testing
 `src/samvada/example_plugins/ping/` (also reachable as `plugins/ping/`) is a complete small plugin (page, form, action, route).

@@ -34,6 +34,7 @@ After connecting you receive `{"event": "hello", "data": {"address", "version"}}
 | `announce.received` | `aspect`, `destination_hash`, `display_name`, `hops` | an announce was heard |
 | `lxmf.received` | the message object (as in `GET .../messages`) | a message arrived |
 | `lxmf.state` | `hash`, `state`, `peer` | delivery state of an outgoing message changed |
+| `announce.sent` | `address`, `node` | the core sent its own announce |
 
 Plugins may emit more events with their own names (`<plugin>.<what>`); they arrive on the same stream.
 Events are hints, not a log: after a reconnect, reload the lists you show.
@@ -71,7 +72,6 @@ Dynamic non-page answers other than files are not supported. The node side offer
 ## Planned before the freeze
 - Access check as a replaceable part of the core (token now, RNS identity later as a plugin).
 - Page browser: caching of pages, streaming of large files.
-- Richer declarative UI nodes and plugin hooks (see plugin-api-v1.md).
 
 ## Writing a front end
 A minimal client is about 30 lines: see [`examples/minimal_client.py`](../examples/minimal_client.py).

@@ -207,6 +207,7 @@ class Engine:
         if self.node_enabled and self.node:
             self.node.announce(self.node_name)
         self._last_announce = time.time()
+        self._emit("announce.sent", {"address": self.address, "node": self.node_address})   # plugins may react
 
     async def _announce_loop(self) -> None:
         while True:
