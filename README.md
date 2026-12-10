@@ -54,3 +54,5 @@ Apache-2.0, see `LICENSE` and `NOTICE`. samvada builds on Reticulum and LXMF by 
 spirit of the Reticulum License (not for systems designed to harm people, not as AI/ML training data).
 We ask everyone who builds on samvada to respect that; it is a request, not a condition of the Apache License.
 Reticulum itself stays under its own license.
+
+See also [docs/sidecar.md](docs/sidecar.md) for running the core as a sidecar of a desktop app.

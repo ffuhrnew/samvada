@@ -20,13 +20,19 @@ def main(argv: list[str] | None = None) -> None:
                    help="access token, required for non-loopback binds (or env SAMVADA_TOKEN)")
     p.add_argument("--ui-dir", default=os.environ.get("SAMVADA_UI_DIR"),
                    help="serve a built web UI from this folder at / (or env SAMVADA_UI_DIR), e.g. samvada-web dist/")
+    p.add_argument("--ready-line", action="store_true",
+                   help="sidecar mode: print one JSON line {\"event\":\"ready\",\"host\",\"port\"} on stdout when listening "
+                        "(use with --port 0 to let the OS pick a free port)")
+    p.add_argument("--exit-on-stdin-eof", action="store_true",
+                   help="sidecar mode: shut down when stdin is closed, i.e. when the parent process dies")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         app = App(Path(a.storage_dir), [Path(d) for d in (a.plugin_dir or ["plugins"])], a.host, a.port,
-                  a.token, a.reticulum_config_dir, ui_dir=a.ui_dir)
+                  a.token, a.reticulum_config_dir, ui_dir=a.ui_dir,
+                  ready_line=a.ready_line, exit_on_stdin_eof=a.exit_on_stdin_eof)
     except ValueError as exc:
         p.error(str(exc))
     asyncio.run(app.run())
