@@ -146,3 +146,9 @@ A later option is running plugins as separate processes that speak the same HTTP
 2. Desktop shell: Electron (identical rendering everywhere, larger, newer OS requirements) vs. Tauri (small, system webview). Minimum macOS version?
 3. Plugin enablement UX: first-run consent screen vs. config file only.
 4. Whether the API should be wire-compatible with reticulum-meshchat for a while.
+
+## RNode wait (slow firmware)
+
+Reticulum 1.6.2 checks the radio settings of a serial RNode only 0.25 s after sending them. Some boards (seen: XIAO
+ESP32-S3 + Wio-SX1262, firmware 1.75, Pi Zero 2 W) answer later and the start fails with "... mismatch". The core
+therefore waits longer (default 2 s total, `SAMVADA_RNODE_VALIDATE_WAIT=<seconds>`, `0` = off); see `rnode_compat.py`.
