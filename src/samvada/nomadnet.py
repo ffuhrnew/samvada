@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Callable
 
 import RNS
@@ -18,16 +19,30 @@ from .pages import NodePages
 log = logging.getLogger("samvada.nomadnet")
 
 PAGE_PREFIX = "/page/"            # NomadNet convention: pages are requested as /page/<file>
+FILE_PREFIX = "/file/"            # ... and downloadable files as /file/<name>
 LINK_WAIT = 20.0                  # seconds to wait for a link to become active
 PATH_WAIT = 15.0                  # seconds to wait for a route to a node we have not talked to yet
 RESPONSE_WAIT = 30.0              # seconds to wait for the answer to a request
+MAX_PAGE_BYTES = 500_000          # a page answer larger than this is refused (pages are text, and travel over radio)
+MAX_FILE_BYTES = 10_000_000       # the largest file this core downloads into memory in one go
+
+
+@dataclass
+class Fetched:
+    """What a node answered: the bytes, and for files the name the node announced for it."""
+    body: bytes
+    file_name: str | None = None          # set when the node sent a file (a Reticulum resource with metadata)
+
+    @property
+    def is_file(self) -> bool:
+        return self.file_name is not None
 
 
 class NodeHost:
     """Makes this core visible as a NomadNet node and answers page requests from the `NodePages` folder."""
 
-    def __init__(self, identity: RNS.Identity, pages: NodePages) -> None:
-        self.identity, self.pages = identity, pages
+    def __init__(self, identity: RNS.Identity, pages: NodePages, files: NodePages | None = None) -> None:
+        self.identity, self.pages, self.files = identity, pages, files
         self.destination: RNS.Destination | None = None     # exists only while the node is enabled
         self._registered: set[str] = set()                   # request paths we have registered handlers for
 
@@ -61,6 +76,8 @@ class NodeHost:
         if self.destination is None:
             return
         wanted = {PAGE_PREFIX + name for name in self.pages.names()}
+        if self.files is not None:
+            wanted |= {FILE_PREFIX + name for name in self.files.names()}
         for path in self._registered - wanted:
             self.destination.deregister_request_handler(path)
         for path in wanted - self._registered:
@@ -69,11 +86,15 @@ class NodeHost:
         self._registered = wanted
 
     def _serve(self, path: str, data: Any, request_id: bytes, link_id: bytes,
-               remote_identity: Any, requested_at: float) -> bytes | None:
+               remote_identity: Any, requested_at: float) -> Any:
         """Called by Reticulum for every page request. The returned bytes are sent back to the visitor."""
-        name = path[len(PAGE_PREFIX):]
         try:
-            return self.pages.read(name)          # re-read each time, so edits show up at once
+            if path.startswith(FILE_PREFIX) and self.files is not None:
+                name = path[len(FILE_PREFIX):]
+                # A file answer is [open file, metadata]: Reticulum sends it as a resource (it needs a real file
+                # handle for that) and the visitor receives the name from the metadata.
+                return [self.files.open_binary(name), {"name": name.encode("utf-8")}]
+            return self.pages.read(path[len(PAGE_PREFIX):])   # re-read each time, so edits show up at once
         except (FileNotFoundError, ValueError):
             return None                            # no answer -> the visitor's request fails cleanly
 
@@ -87,9 +108,13 @@ class PageBrowser:
     """Fetches pages from nodes of other people (the client side of NomadNet)."""
 
     def fetch(self, node_hash: str, path: str, data: dict[str, str] | None = None,
+              identify_as: RNS.Identity | None = None, max_bytes: int = MAX_PAGE_BYTES,
               path_wait: float = PATH_WAIT, link_wait: float = LINK_WAIT,
-              response_wait: float = RESPONSE_WAIT) -> bytes:
-        """Open a link to the node, send one request, return the raw answer. Blocks, so call it from a worker thread.
+              response_wait: float = RESPONSE_WAIT) -> Fetched:
+        """Open a link to the node, send one request, return the answer. Blocks, so call it from a worker thread.
+
+        `identify_as`: tell the node who we are (some nodes only show certain pages to known identities).
+        `max_bytes`: refuse answers larger than this (Reticulum rejects them while they arrive).
 
         Raises UnknownDestination (no announce seen), BrowseError("no_path" | "no_link" | "request_failed" |
         "bad_response").
@@ -113,11 +138,18 @@ class PageBrowser:
             if not _wait(lambda: link.status == RNS.Link.ACTIVE, link_wait):
                 raise BrowseError("no_link", "The node did not accept a link in time.")
 
+            if identify_as is not None:
+                link.identify(identify_as)         # optional; the node learns our identity over the encrypted link
+
             # 3. one request, answered by callback from Reticulum's thread; we wait on an Event
             done, result = threading.Event(), {}
 
             def on_response(receipt: Any) -> None:
-                result["data"] = receipt.response
+                # Read a file answer HERE: Reticulum closes the file handle as soon as this callback returns.
+                try:
+                    result["fetched"] = _to_fetched(receipt.response, getattr(receipt, "metadata", None))
+                except BrowseError as exc:
+                    result["error"] = exc
                 done.set()
 
             def on_failed(receipt: Any) -> None:
@@ -125,16 +157,33 @@ class PageBrowser:
                 done.set()
 
             link.request(path, data=data, response_callback=on_response, failed_callback=on_failed,
-                         timeout=response_wait)
-            if not done.wait(response_wait + 5) or result.get("failed"):
-                raise BrowseError("request_failed", "The node did not answer the request.")
-            body = result.get("data")
-            if not isinstance(body, (bytes, bytearray)):
-                # Files and dynamic answers have other shapes; this core only browses pages for now.
-                raise BrowseError("bad_response", "The node answered with something that is not a page.")
-            return bytes(body)
+                         timeout=response_wait, max_response_size=max_bytes)
+            # Big answers arrive as a Reticulum resource (transfer time grows with size), so give them more time.
+            if not done.wait(response_wait + 5 + (min(300.0, max_bytes / 20_000) if max_bytes > MAX_PAGE_BYTES else 0)) \
+                    or result.get("failed"):
+                raise BrowseError("request_failed", "The node did not answer, or the answer was too large.")
+            if "error" in result:
+                raise result["error"]
+            return result["fetched"]
         finally:
             link.teardown()                         # one request per link keeps radio airtime and state small
+
+
+def _to_fetched(data: Any, metadata: Any) -> Fetched:
+    """Turn what Reticulum delivers into bytes. A page is plain bytes; a file is a file object plus a metadata dict."""
+    name = None
+    if isinstance(metadata, dict) and metadata.get("name"):
+        raw = metadata["name"]
+        name = raw.decode("utf-8", "replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    if hasattr(data, "read"):
+        handle = data
+        try:
+            data = handle.read()
+        finally:
+            handle.close()
+    if not isinstance(data, (bytes, bytearray)):
+        raise BrowseError("bad_response", "The node answered with something that is neither a page nor a file.")
+    return Fetched(bytes(data), name)
 
 
 def form_data(fields: dict[str, str] | None, variables: dict[str, str] | None) -> dict[str, str] | None:

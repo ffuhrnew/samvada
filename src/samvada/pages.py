@@ -12,6 +12,9 @@ from pathlib import Path
 # ever reaching the file system: only letters, digits, dot, dash and underscore are allowed, and no leading dot.
 NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\.mu$")
 MAX_PAGE_BYTES = 200_000          # a page travels over radio links, so keep it small
+# Files offered for download: any plain file name (spaces allowed), a bit more room than pages.
+FILE_NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._ -]{0,99}$")
+MAX_FILE_BYTES = 500_000
 
 DEFAULT_INDEX = """>Welcome
 
@@ -30,13 +33,18 @@ class PageTooLarge(ValueError):
 
 
 class NodePages:
-    """A folder of `.mu` pages."""
+    """A folder of files that a hosted node serves. By default `.mu` pages; `NodePages.for_files()` makes a folder of
+    arbitrary downloadable files with the same safety rules."""
 
-    def __init__(self, folder: Path) -> None:
-        self.folder = Path(folder)
+    def __init__(self, folder: Path, name_re: re.Pattern = NAME_RE, max_bytes: int = MAX_PAGE_BYTES) -> None:
+        self.folder, self.name_re, self.max_bytes = Path(folder), name_re, max_bytes
+
+    @classmethod
+    def for_files(cls, folder: Path) -> "NodePages":
+        return cls(folder, FILE_NAME_RE, MAX_FILE_BYTES)
 
     def _path(self, name: str) -> Path:
-        if not isinstance(name, str) or not NAME_RE.match(name):
+        if not isinstance(name, str) or not self.name_re.match(name):
             raise InvalidPageName(name)
         return self.folder / name
 
@@ -44,7 +52,7 @@ class NodePages:
         """Names of all valid pages, sorted. Files with other names in the folder are ignored."""
         if not self.folder.is_dir():
             return []
-        return sorted(p.name for p in self.folder.iterdir() if p.is_file() and NAME_RE.match(p.name))
+        return sorted(p.name for p in self.folder.iterdir() if p.is_file() and not p.name.startswith(".") and self.name_re.match(p.name))
 
     def listing(self) -> list[dict]:
         out = []
@@ -57,9 +65,15 @@ class NodePages:
         """Raw bytes of a page. Raises FileNotFoundError if it does not exist."""
         return self._path(name).read_bytes()
 
+    def open_binary(self, name: str):
+        """An open file handle (io.BufferedReader). Reticulum needs exactly this type to send a file as a resource."""
+        return self._path(name).open("rb")
+
     def write(self, name: str, content: str) -> None:
-        data = content.encode("utf-8")
-        if len(data) > MAX_PAGE_BYTES:
+        self.write_bytes(name, content.encode("utf-8"))
+
+    def write_bytes(self, name: str, data: bytes) -> None:
+        if len(data) > self.max_bytes:
             raise PageTooLarge(name)
         path = self._path(name)
         self.folder.mkdir(parents=True, exist_ok=True)

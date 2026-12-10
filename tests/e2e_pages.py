@@ -44,6 +44,7 @@ async def main():
         engine.set_node_name("Hosted Node")
         engine.set_node_enabled(True)                 # before start(): only stored, the node is created by start()
         engine.pages.write("hello.mu", ">Hello from the hosted node\n`!bold`!")
+        engine.files.write_bytes("note.txt", b"file content \x00\x01 binary ok")
     engine.start(loop)
     out(event="ready", address=engine.address, node=engine.node_address)
     try:
@@ -53,15 +54,19 @@ async def main():
             await asyncio.wait_for(seen.wait(), 40)   # no explicit announce anywhere: the first one is automatic
             out(event="node_seen", name=found["display_name"], dest=found["destination_hash"])
             page = await loop.run_in_executor(None, engine.fetch_page, found["destination_hash"], "/page/hello.mu")
-            out(event="page", content=page.decode())
+            out(event="page", content=page.body.decode())
             index = await loop.run_in_executor(None, engine.fetch_page, found["destination_hash"], "/page/index.mu")
-            out(event="index", content=index.decode())
+            out(event="index", content=index.body.decode())
             try:
                 await loop.run_in_executor(None, engine.fetch_page, found["destination_hash"], "/page/missing.mu")
                 out(event="missing", ok=True)
             except Exception as exc:
                 out(event="missing", ok=False, error=getattr(exc, "code", type(exc).__name__))
+            got = await loop.run_in_executor(None, lambda: engine.fetch_page(found["destination_hash"], "/file/note.txt", file=True, identify=True))
+            out(event="file", name=got.file_name, hex=got.body.hex())
             out(event="done")
+    except Exception as exc:                          # show the reason instead of a silent timeout in the test
+        out(event="error", error=repr(exc))
     finally:
         os._exit(0)
 

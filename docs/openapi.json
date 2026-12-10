@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "samvada core API",
-  "version": "1.0.0-draft.2",
+  "version": "1.0.0-draft.4",
   "description": "HTTP API of the samvada core. All front ends and plugins use only this. Auth: `Authorization: Bearer <token>` (or `?token=`) when the core has a token. Errors: `{\"error\": code, \"detail\": text}`. See docs/api-v1.md for the event stream and the rules of the contract.",
   "license": {
    "name": "Apache-2.0",
@@ -1278,6 +1278,15 @@
        "type": "string",
        "default": "/page/index.mu"
       }
+     },
+     {
+      "name": "identify",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      },
+      "description": "Tell the node who we are (link.identify) before the request"
      }
     ]
    },
@@ -1350,10 +1359,194 @@
           "additionalProperties": {
            "type": "string"
           }
+         },
+         "identify": {
+          "type": "boolean",
+          "default": false
          }
         }
        }
       }
+     }
+    }
+   }
+  },
+  "/api/v1/files/{node}": {
+   "get": {
+    "tags": [
+     "browser"
+    ],
+    "summary": "Download a file of a remote NomadNet node (up to 10 MB)",
+    "parameters": [
+     {
+      "name": "node",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{32}$",
+       "description": "16-byte Reticulum destination hash, lowercase hex"
+      }
+     },
+     {
+      "name": "path",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string"
+      },
+      "description": "e.g. /file/name"
+     },
+     {
+      "name": "identify",
+      "in": "query",
+      "schema": {
+       "type": "boolean",
+       "default": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "The file, as attachment",
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_path"
+     },
+     "409": {
+      "description": "unknown_destination"
+     },
+     "502": {
+      "description": "request_failed (also: too large) | bad_response"
+     },
+     "504": {
+      "description": "no_path | no_link"
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/node/files": {
+   "get": {
+    "tags": [
+     "node"
+    ],
+    "summary": "Files offered for download by the node",
+    "responses": {
+     "200": {
+      "description": "Files",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/NodePage"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   }
+  },
+  "/api/v1/node/files/{name}": {
+   "put": {
+    "tags": [
+     "node"
+    ],
+    "summary": "Offer a file (max 500 kB, bytes as base64); served at /file/{name}",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._ -]{0,99}$"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "content_base64"
+        ],
+        "properties": {
+         "content_base64": {
+          "type": "string",
+          "format": "byte"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "400": {
+      "description": "invalid_file_name | invalid_content"
+     },
+     "413": {
+      "description": "file_too_large"
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "node"
+    ],
+    "summary": "Remove a file",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._ -]{0,99}$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Result"
+     },
+     "401": {
+      "description": "Missing or wrong token"
+     },
+     "403": {
+      "description": "Cross-origin or bad Host header"
      }
     }
    }

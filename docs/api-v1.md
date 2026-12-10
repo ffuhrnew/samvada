@@ -57,7 +57,10 @@ destination `address`.
 variables (`{"path", "fields", "vars"}`, delivered to the node as `field_*` / `var_*` like NomadNet does). The call blocks
 while Reticulum finds a route and opens a link (up to about a minute); errors: `unknown_destination` 409 (no announce
 seen yet, a path request was sent, retry), `no_path` / `no_link` 504 (unreachable), `request_failed` / `bad_response` 502.
-Files and dynamic (non-page) answers are not supported yet.
+`&identify=1` / `"identify": true` makes the core tell the node who it is (Reticulum `link.identify`) before the request.
+Files: `GET /api/v1/files/{node}?path=/file/name` downloads a file as a binary attachment (up to 10 MB, into memory).
+Dynamic non-page answers other than files are not supported. The node side offers files from `/api/v1/node/files`
+(`PUT` with `{"content_base64"}`, up to 500 kB each) at the request path `/file/<name>`.
 
 ## Versioning rules
 - The URL carries the major version (`/api/v1`). Inside v1 the core only **adds** (endpoints, optional fields, events).
@@ -67,7 +70,7 @@ Files and dynamic (non-page) answers are not supported yet.
 
 ## Planned before the freeze
 - Access check as a replaceable part of the core (token now, RNS identity later as a plugin).
-- Page browser: file downloads, identify to a node, caching of pages.
+- Page browser: caching of pages, streaming of large files.
 - Richer declarative UI nodes and plugin hooks (see plugin-api-v1.md).
 
 ## Writing a front end

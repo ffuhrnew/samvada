@@ -190,5 +190,33 @@ def test_page_browser(tmp_path):
             assert (await c.get(f"/api/v1/pages/{node}?path=page/x.mu")).status == 400
             assert (await c.get("/api/v1/pages/nothex")).status == 400
             r = await c.post(f"/api/v1/pages/{node}", json={"path": "/page/index.mu", "fields": {"a": "1"}})
-            assert r.status == 200
+            assert r.status == 200 and core.engine.identified is False
+            await c.get(f"/api/v1/pages/{node}?identify=1")
+            assert core.engine.identified is True
+            # files: a node answering with a file object is downloaded, never shown as a page
+            from samvada.nomadnet import Fetched
+            core.engine.remote_pages[(node, "/file/a b.txt")] = Fetched(b"data", "a b.txt")
+            r = await c.get(f"/api/v1/files/{node}?path=/file/a b.txt")
+            assert r.status == 200 and await r.read() == b"data"
+            assert r.headers["Content-Disposition"] == 'attachment; filename="a b.txt"'
+            assert (await c.get(f"/api/v1/pages/{node}?path=/file/a b.txt")).status == 502
+            assert (await c.get(f"/api/v1/files/{node}")).status == 400            # path is required
+    run(go())
+
+
+def test_node_files(tmp_path):
+    import base64
+
+    async def go():
+        core = build_app(tmp_path)
+        core.files = __import__("samvada.pages", fromlist=["NodePages"]).NodePages.for_files(tmp_path / "files")
+        async with TestClient(TestServer(create_app(core))) as c:
+            b64 = base64.b64encode(b"\x00binary").decode()
+            assert (await c.put("/api/v1/node/files/a b.bin", json={"content_base64": b64})).status == 200
+            assert [f["name"] for f in await (await c.get("/api/v1/node/files")).json()] == ["a b.bin"]
+            assert (await c.put("/api/v1/node/files/x.bin", json={"content_base64": "!!"})).status == 400
+            assert (await c.put("/api/v1/node/files/.x", json={"content_base64": b64})).status in (400, 404)
+            big = base64.b64encode(b"x" * 600_000).decode()
+            assert (await c.put("/api/v1/node/files/big.bin", json={"content_base64": big})).status in (413, 400)
+            assert (await (await c.delete("/api/v1/node/files/a b.bin")).json())["deleted"] is True
     run(go())

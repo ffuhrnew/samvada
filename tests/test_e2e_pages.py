@@ -40,6 +40,8 @@ def test_browse_a_hosted_node(tmp_path):
             assert "hosted by samvada" in wait_for(qb, "index")["content"]    # default index.mu was created
             missing = wait_for(qb, "missing")
             assert missing["ok"] is False and missing["error"] == "request_failed"
+            f = wait_for(qb, "file")                                # a binary file, announced name included
+            assert f["name"] == "note.txt" and bytes.fromhex(f["hex"]) == b"file content \x00\x01 binary ok"
             assert wait_for(qb, "done")
         finally:
             host.kill()

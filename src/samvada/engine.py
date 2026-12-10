@@ -15,7 +15,7 @@ import RNS
 
 from .errors import UnknownDestination
 from .events import EventBus
-from .nomadnet import NodeHost, PageBrowser, form_data
+from .nomadnet import MAX_FILE_BYTES, Fetched, NodeHost, PageBrowser, form_data
 from .pages import NodePages
 from .store import Store
 
@@ -63,11 +63,13 @@ def _hex(b: bytes | None) -> str | None:
 
 class Engine:
     def __init__(self, store: Store, bus: EventBus, storage_path: Path,
-                 reticulum_config_dir: str | None = None, pages: NodePages | None = None) -> None:
+                 reticulum_config_dir: str | None = None, pages: NodePages | None = None,
+                 files: NodePages | None = None) -> None:
         self.store, self.bus = store, bus
         self.storage_path = Path(storage_path)
         # The pages this core serves when its NomadNet node is enabled. The App shares the same object with the API.
         self.pages = pages or NodePages(self.storage_path / "pages")
+        self.files = files or NodePages.for_files(self.storage_path / "files")   # downloadable files, same idea
         self.node: NodeHost | None = None            # created in start(), needs the identity
         self.browser = PageBrowser()                  # fetches pages from other people's nodes
         self.reticulum_config_dir = reticulum_config_dir
@@ -95,7 +97,7 @@ class Engine:
             self.identity, display_name=self.display_name)
         self.router.register_delivery_callback(self._on_delivery)
         # The NomadNet node shares our identity but is a second destination with its own name (see node_name).
-        self.node = NodeHost(self.identity, self.pages)
+        self.node = NodeHost(self.identity, self.pages, self.files)
         if self.node_enabled:
             self.node.enable()
         node = self.store.get_setting("propagation_node")
@@ -175,9 +177,12 @@ class Engine:
         if self.node:
             self.node.sync_handlers()
 
-    def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None) -> bytes:
-        """Fetch one page of a remote node (blocking, runs in a worker thread, see the API)."""
-        return self.browser.fetch(node_hash, path, form_data(fields, variables))
+    def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None,
+                   identify: bool = False, file: bool = False) -> Fetched:
+        """Fetch a page (or, with file=True, a file) of a remote node. Blocking: the API runs it in a worker thread."""
+        return self.browser.fetch(node_hash, path, form_data(fields, variables),
+                                  identify_as=self.identity if identify else None,
+                                  **({"max_bytes": MAX_FILE_BYTES} if file else {}))
 
     # -- announces --------------------------------------------------------
     def watch_aspect(self, aspect: str) -> None:

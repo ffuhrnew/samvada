@@ -10,6 +10,8 @@ from aiohttp import web, WSMsgType
 
 from . import PLUGIN_API_VERSION, __version__
 import asyncio
+import base64
+import binascii
 
 from .errors import BrowseError, UnknownDestination
 from .pages import InvalidPageName, PageTooLarge
@@ -289,42 +291,118 @@ async def delete_node_page(request):
     return web.json_response({"deleted": deleted})
 
 
+@routes.get("/api/v1/node/files")
+async def node_files(request):
+    return web.json_response(request.app[CORE_KEY].files.listing())
+
+
+def _file_name(request: web.Request) -> str:
+    name = request.match_info["name"]
+    try:
+        request.app[CORE_KEY].files._path(name)
+    except InvalidPageName:
+        raise web.HTTPBadRequest(text=json.dumps({"error": "invalid_file_name"}), content_type="application/json")
+    return name
+
+
+@routes.put("/api/v1/node/files/{name}")
+async def put_node_file(request):
+    """Offer a file for download from the node. The body carries the bytes as base64 text: {"content_base64": "..."}."""
+    c = request.app[CORE_KEY]
+    name = _file_name(request)
+    data = await body_json(request)
+    try:
+        raw = base64.b64decode(data.get("content_base64", ""), validate=True)
+    except (binascii.Error, TypeError, ValueError):
+        return err(400, "invalid_content")
+    try:
+        c.files.write_bytes(name, raw)
+    except PageTooLarge:
+        return err(413, "file_too_large")
+    c.engine.pages_changed()
+    return web.json_response({"ok": True})
+
+
+@routes.delete("/api/v1/node/files/{name}")
+async def delete_node_file(request):
+    c = request.app[CORE_KEY]
+    deleted = c.files.delete(_file_name(request))
+    c.engine.pages_changed()
+    return web.json_response({"deleted": deleted})
+
+
 # ---- page browser (NomadNet client) ----------------------------------------------
 BROWSE_STATUS = {"no_path": 504, "no_link": 504, "request_failed": 502, "bad_response": 502}
 
 
-async def _browse(request: web.Request, path: str, fields: dict | None, variables: dict | None) -> web.Response:
+def _valid_path(path: Any) -> bool:
+    return isinstance(path, str) and path.startswith("/") and len(path) <= 200 and path.isprintable()
+
+
+async def _fetch(request: web.Request, path: str, fields, variables, identify: bool, file: bool):
+    """Run the blocking fetch in a worker thread. Returns (Fetched, None) or (None, error response)."""
     c = request.app[CORE_KEY]
     node = _hash(request, "node")
-    if not isinstance(path, str) or not path.startswith("/") or len(path) > 200 or not path.isprintable():
-        return err(400, "invalid_path")
+    if not _valid_path(path):
+        return None, err(400, "invalid_path")
     try:
-        # fetch_page blocks while Reticulum opens a link (seconds), so it runs in a worker thread, not in the event loop
-        body = await asyncio.get_running_loop().run_in_executor(
-            None, c.engine.fetch_page, node, path, fields, variables)
+        # fetch_page blocks while Reticulum opens a link (seconds), so it must not run in the event loop
+        result = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: c.engine.fetch_page(node, path, fields, variables, identify, file))
+        return result, None
     except UnknownDestination:
-        return err(409, "unknown_destination",
-                   "No announce from this node has been received yet. A path request was sent; try again shortly.")
+        return None, err(409, "unknown_destination",
+                         "No announce from this node has been received yet. A path request was sent; try again shortly.")
     except BrowseError as exc:
-        return err(BROWSE_STATUS.get(exc.code, 502), exc.code, exc.detail)
-    return web.json_response({"node": node, "path": path, "content": body.decode("utf-8", "replace")})
+        return None, err(BROWSE_STATUS.get(exc.code, 502), exc.code, exc.detail)
+
+
+async def _browse(request: web.Request, path: str, fields, variables, identify: bool) -> web.Response:
+    result, error = await _fetch(request, path, fields, variables, identify, file=False)
+    if error:
+        return error
+    if result.is_file:
+        return err(502, "bad_response", "The node answered with a file; download it with /api/v1/files/{node}.")
+    return web.json_response({"node": _hash(request, "node"), "path": path,
+                              "content": result.body.decode("utf-8", "replace")})
+
+
+def _truthy(value: Any) -> bool:
+    return value is True or str(value).lower() in ("1", "true", "yes")
 
 
 @routes.get("/api/v1/pages/{node}")
 async def browse(request):
-    """Open a page of a remote node: `?path=/page/index.mu` (default). Links on pages are followed by calling this again."""
-    return await _browse(request, request.query.get("path", "/page/index.mu"), None, None)
+    """Open a page of a remote node: `?path=/page/index.mu` (default), `&identify=1` to tell the node who we are.
+    Links on pages are followed by calling this again."""
+    return await _browse(request, request.query.get("path", "/page/index.mu"), None, None,
+                         _truthy(request.query.get("identify", "")))
 
 
 @routes.post("/api/v1/pages/{node}")
 async def browse_with_form(request):
-    """Same, but sends form fields and link variables: {"path": "...", "fields": {...}, "vars": {...}}."""
+    """Same, but sends form fields and link variables: {"path", "fields": {...}, "vars": {...}, "identify": bool}."""
     data = await body_json(request)
     fields, variables = data.get("fields"), data.get("vars")
     for part in (fields, variables):
         if part is not None and (not isinstance(part, dict) or len(part) > 50):
             return err(400, "invalid_request")
-    return await _browse(request, data.get("path", "/page/index.mu"), fields, variables)
+    return await _browse(request, data.get("path", "/page/index.mu"), fields, variables, _truthy(data.get("identify")))
+
+
+@routes.get("/api/v1/files/{node}")
+async def download(request):
+    """Download a file of a remote node: `?path=/file/name`. The answer is the file itself (binary, up to 10 MB)."""
+    result, error = await _fetch(request, request.query.get("path", ""), None, None,
+                                 _truthy(request.query.get("identify", "")), file=True)
+    if error:
+        return error
+    # Name for the download: the one the node announced, else the last part of the path. Keep only safe characters.
+    name = result.file_name or request.query["path"].rsplit("/", 1)[-1] or "download"
+    name = "".join(ch if ch.isalnum() or ch in "._- " else "_" for ch in name)[:100] or "download"
+    return web.Response(body=result.body, content_type="application/octet-stream",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 # ---- propagation ---------------------------------------------------------------

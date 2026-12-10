@@ -67,15 +67,19 @@ class FakeEngine:
         self.node_enabled = enabled
         self.node_address = "e" * 32 if enabled else None
     def pages_changed(self) -> None: self.pages_synced = True
-    def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None) -> bytes:
-        """Serves pages put into `remote_pages`; an unknown node behaves like one that was never announced."""
+    def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None,
+                   identify: bool = False, file: bool = False):
+        """Serves pages/files put into `remote_pages` (bytes, or a Fetched for files); records identify requests."""
         from .errors import BrowseError
+        from .nomadnet import Fetched
+        self.identified = identify
         if not any(n == node_hash for n, _ in self.remote_pages):
             raise UnknownDestination(node_hash)
         try:
-            return self.remote_pages[(node_hash, path)]
+            item = self.remote_pages[(node_hash, path)]
         except KeyError:
             raise BrowseError("request_failed", "no such page")
+        return item if isinstance(item, Fetched) else Fetched(item)
 
     # -- paths ----------------------------------------------------------------
     def has_path(self, h: str) -> bool: return h in self.known
