@@ -41,7 +41,7 @@ async def body_json(request: web.Request) -> dict:
 def _hash(request: web.Request, key: str) -> str:
     """A 32 hex character destination hash from the URL, validated, lowercase."""
     h = request.match_info[key].lower()
-    if not HASH_RE.match(h):
+    if not HASH_RE.fullmatch(h):
         raise web.HTTPBadRequest(text=json.dumps({"error": "invalid_hash"}), content_type="application/json")
     return h
 
@@ -308,8 +308,10 @@ async def put_node_file(request):
     c = request.app[CORE_KEY]
     name = _file_name(request)
     data = await body_json(request)
+    if not isinstance(data.get("content_base64"), str):       # the key is required; an empty body is not "an empty file"
+        return err(400, "invalid_content")
     try:
-        raw = base64.b64decode(data.get("content_base64", ""), validate=True)
+        raw = base64.b64decode(data["content_base64"], validate=True)
     except (binascii.Error, TypeError, ValueError):
         return err(400, "invalid_content")
     try:
@@ -349,7 +351,7 @@ async def _fetch(request: web.Request, path: str, fields, variables, identify: b
         return None, err(400, "invalid_path")
     cancel = on_progress = None
     if transfer:
-        if not TRANSFER_RE.match(transfer):
+        if not TRANSFER_RE.fullmatch(transfer):
             return None, err(400, "invalid_transfer")
         if transfer in c.transfers:
             return None, err(409, "transfer_exists", "A transfer with this id is still running.")
@@ -460,7 +462,7 @@ async def propagation(request):
 async def set_propagation(request):
     data = await body_json(request)
     node = data.get("node")
-    if node is not None and (not isinstance(node, str) or not HASH_RE.match(node.lower())):
+    if node is not None and (not isinstance(node, str) or not HASH_RE.fullmatch(node.lower())):
         return err(400, "invalid_hash")
     request.app[CORE_KEY].engine.set_propagation_node(node.lower() if node else None)
     return web.json_response({"ok": True})

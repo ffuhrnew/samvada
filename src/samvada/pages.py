@@ -44,7 +44,7 @@ class NodePages:
         return cls(folder, FILE_NAME_RE, MAX_FILE_BYTES)
 
     def _path(self, name: str) -> Path:
-        if not isinstance(name, str) or not self.name_re.match(name):
+        if not isinstance(name, str) or not self.name_re.fullmatch(name):
             raise InvalidPageName(name)
         return self.folder / name
 
@@ -52,7 +52,7 @@ class NodePages:
         """Names of all valid pages, sorted. Files with other names in the folder are ignored."""
         if not self.folder.is_dir():
             return []
-        return sorted(p.name for p in self.folder.iterdir() if p.is_file() and not p.name.startswith(".") and self.name_re.match(p.name))
+        return sorted(p.name for p in self.folder.iterdir() if p.is_file() and not p.name.startswith(".") and self.name_re.fullmatch(p.name))
 
     def listing(self) -> list[dict]:
         out = []
