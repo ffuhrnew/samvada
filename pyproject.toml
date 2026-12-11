@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "samvada"
-version = "0.0.1"
+version = "0.1.0"
 description = "Reticulum/LXMF client core with plugins and three front ends (web, text, desktop)"
 requires-python = ">=3.10"
 dependencies = ["rns==1.6.2", "lxmf>=1.3.2,<2", "aiohttp>=3.9"]

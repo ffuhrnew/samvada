@@ -8,8 +8,10 @@ that external developers can use without touching the core.
 - **Everything else** (interface editor, audio calls, network visualiser, ping, maps, RNode flasher, ...) is a plugin.
 - **Three front ends, one API:** web (browser), text UI (terminal), desktop app (Linux, macOS, Windows).
 
-Status: M1 done. The core daemon (identity, LXMF messaging, announces, propagation, API, plugin host) works;
-the web, text and desktop front ends are next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Status: version 0.1.0. The core (identity, LXMF messaging, announces, propagation, hosted node with pages and files,
+page browser with cache, transfer progress and abort, plugin host, sidecar mode) is done; the HTTP/WebSocket API v1 is frozen
+(current minor 1.1.0, additive changes only). Front ends and plugins live in their own repos. See [CHANGELOG.md](CHANGELOG.md)
+and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run the core
 
