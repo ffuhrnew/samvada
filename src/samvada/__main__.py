@@ -6,11 +6,13 @@ import logging
 import os
 from pathlib import Path
 
+from . import __version__
 from .app import App
 
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="samvada", description="samvada core (Reticulum/LXMF client daemon)")
+    p.add_argument("--version", action="version", version=f"samvada {__version__}")
     p.add_argument("--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--storage-dir", default="./storage", help="identity, database and LXMF data")

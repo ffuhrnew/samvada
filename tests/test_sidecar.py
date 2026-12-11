@@ -32,3 +32,36 @@ def test_sidecar_ready_line_and_exit_on_stdin_close(tmp_path):
     finally:
         if p.poll() is None:
             p.kill()
+
+
+def test_version_flag_prints_the_version():
+    """`samvada --version` is what the install docs and the app's test checklist tell users to run."""
+    import subprocess, sys
+    from samvada import __version__
+    out = subprocess.run([sys.executable, "-m", "samvada", "--version"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and out.stdout.strip() == f"samvada {__version__}"
+
+
+def test_sidecar_sends_reticulum_log_lines_to_stderr(tmp_path, monkeypatch):
+    """stdout carries the JSON ready line in sidecar mode, so Reticulum must not print its log there."""
+    import pytest
+    from samvada import engine as eng
+    from samvada.events import EventBus
+    from samvada.store import Store
+
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def fake_reticulum(config_dir, **kw):
+        seen.update(kw)
+        raise Stop
+
+    monkeypatch.setattr(eng.RNS, "Reticulum", fake_reticulum)
+    for sidecar in (True, False):
+        seen.clear()
+        e = eng.Engine(Store(tmp_path / f"s{sidecar}.db"), EventBus(), tmp_path / f"d{sidecar}", None, log_to_stderr=sidecar)
+        with pytest.raises(Stop):
+            e.start(None)
+        assert callable(seen["logdest"]) if sidecar else seen["logdest"] is None

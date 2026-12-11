@@ -52,7 +52,8 @@ class App:
         self.files = NodePages.for_files(self.storage_dir / "files")      # files offered for download
         if engine is None:
             from .engine import Engine  # imported late so tests can run without starting Reticulum
-            engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir, pages=self.pages, files=self.files)
+            engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir, pages=self.pages, files=self.files,
+                            log_to_stderr=self.ready_line)
         self.engine = engine
         # Remote pages seen recently (see cache.py) and the running page/file transfers by client-chosen id
         # (each has an Event that, when set, makes the fetch stop: DELETE /api/v1/transfers/{id}).

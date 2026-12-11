@@ -3,6 +3,7 @@
 RNS and LXMF call back from their own threads, so everything that reaches the event bus
 is handed over to the asyncio loop with run_coroutine_threadsafe."""
 from __future__ import annotations
+import sys
 import asyncio
 import logging
 import os
@@ -79,8 +80,11 @@ class Engine:
     threads; they only touch the (thread-safe) store and hand events to the loop through `_emit`."""
     def __init__(self, store: Store, bus: EventBus, storage_path: Path,
                  reticulum_config_dir: str | None = None, pages: NodePages | None = None,
-                 files: NodePages | None = None) -> None:
+                 files: NodePages | None = None, log_to_stderr: bool = False) -> None:
         self.store, self.bus = store, bus
+        # Reticulum prints its log lines to stdout by default. In sidecar mode stdout carries the JSON "ready" line that
+        # the desktop app parses, so Reticulum's lines must go to stderr there (official `logdest` callback option).
+        self.log_to_stderr = log_to_stderr
         self.storage_path = Path(storage_path)
         # The pages this core serves when its NomadNet node is enabled. The App shares the same object with the API.
         self.pages = pages or NodePages(self.storage_path / "pages")
@@ -99,12 +103,18 @@ class Engine:
         self._last_announce = 0.0
         self._first_announce_done = False   # the automatic announce right after startup
 
+    @staticmethod
+    def _rns_log_to_stderr(line: str) -> None:
+        """Log callback handed to Reticulum (see log_to_stderr)."""
+        print(line, file=sys.stderr, flush=True)
+
     # -- lifecycle --------------------------------------------------------
     def start(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
         self.storage_path.mkdir(parents=True, exist_ok=True)
         self.store.fail_unfinished_outbound()
-        self.reticulum = RNS.Reticulum(self.reticulum_config_dir)
+        self.reticulum = RNS.Reticulum(self.reticulum_config_dir, logdest=self._rns_log_to_stderr
+                                       if self.log_to_stderr else None)
         self.identity = load_or_create_identity(self.storage_path / "identity")
         self.router = LXMF.LXMRouter(identity=self.identity, storagepath=str(self.storage_path / "lxmf"))
         self.router.PROCESSING_INTERVAL = 1

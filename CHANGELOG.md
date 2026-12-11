@@ -11,5 +11,7 @@ First release of the core.
   not byte streaming; Reticulum delivers resources complete.
 - HTTP/WebSocket API v1, frozen since 1.0.0, current minor 1.1.0 (additive changes only), documented in `docs/`.
 - Plugin host and plugin API v1.
-- Sidecar mode (`--port 0 --ready-line --exit-on-stdin-eof`) for desktop apps.
+- Sidecar mode (`--port 0 --ready-line --exit-on-stdin-eof`) for desktop apps. In this mode Reticulum's log lines go to
+  stderr, so stdout carries only the JSON ready line.
+- `samvada --version`.
 - Packages: `.deb` (amd64/arm64), Windows setup, macOS dmg; Linux/macOS service scripts.
