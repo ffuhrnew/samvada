@@ -6,6 +6,7 @@ from __future__ import annotations
 import sys
 import asyncio
 import logging
+import multiprocessing
 import os
 import time
 from pathlib import Path
@@ -143,6 +144,24 @@ class Engine:
             RNS.Reticulum.exit_handler()
         except Exception:
             log.exception("error while shutting down Reticulum")
+        self._stop_stamp_workers()
+
+    @staticmethod
+    def _stop_stamp_workers() -> None:
+        """Reticulum computes announce stamps (proof-of-work) in worker processes. Python joins all such
+        children at exit, so a stop during a stamp computation would wait until the stamp is done
+        (seconds to minutes). The stamp is only cached once complete, so dropping it loses nothing:
+        it is simply computed again at the next start."""
+        children = multiprocessing.active_children()
+        for child in children:
+            child.terminate()
+        for child in children:
+            child.join(timeout=2)
+            if child.is_alive():
+                child.kill()
+                child.join(timeout=1)
+        if children:
+            log.info("stopped %d stamp worker process(es)", len(children))
 
     # -- identity & settings ---------------------------------------------
     @property
