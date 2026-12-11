@@ -13,4 +13,3 @@ First release of the core.
 - Plugin host and plugin API v1.
 - Sidecar mode (`--port 0 --ready-line --exit-on-stdin-eof`) for desktop apps.
 - Packages: `.deb` (amd64/arm64), Windows setup, macOS dmg; Linux/macOS service scripts.
-- Experimental: `rnode_compat` waits longer for slow serial RNodes (`SAMVADA_RNODE_VALIDATE_WAIT`).

@@ -48,5 +48,7 @@ Troubleshooting
   carries on. The stamp itself is already found and cached, so `announce_ready` in `GET /api/v1/status` turns `true` and the
   first announce goes out. Nothing to fix; if `announce_ready` stays `false` for many minutes, look at the CPU load and at
   the lines right before the message.
-- **RNode: `Radio state mismatch` at the start**: see the note on `rnode_compat` in `docs/ARCHITECTURE.md`
-  (`SAMVADA_RNODE_VALIDATE_WAIT`).
+- **RNode: `Radio state mismatch` at the start** (seen with a XIAO ESP32-S3 + Wio-SX1262, firmware 1.75, on a Pi Zero 2 W):
+  Reticulum 1.6.2 (`RNodeInterface`) sends its radio settings without pauses and checks the answers after 0.25 s on a
+  serial line. A slow board answers later, and the interface is then marked as failed. samvada does not work around this
+  (it does not change Reticulum at run time). Use an RNode that answers in time or report it to the Reticulum project.
