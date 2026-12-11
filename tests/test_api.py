@@ -184,7 +184,7 @@ def test_page_browser(tmp_path):
         core.engine.remote_pages[(node, "/page/index.mu")] = ">Remote hello".encode()
         async with TestClient(TestServer(create_app(core))) as c:
             r = await (await c.get(f"/api/v1/pages/{node}")).json()
-            assert r == {"node": node, "path": "/page/index.mu", "content": ">Remote hello"}
+            assert r == {"node": node, "path": "/page/index.mu", "content": ">Remote hello", "cached": False, "age": 0}
             assert (await c.get(f"/api/v1/pages/{node}?path=/page/none.mu")).status == 502
             assert (await c.get(f"/api/v1/pages/{'9' * 32}")).status == 409       # never announced
             assert (await c.get(f"/api/v1/pages/{node}?path=page/x.mu")).status == 400

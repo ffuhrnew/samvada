@@ -68,8 +68,15 @@ class FakeEngine:
         self.node_address = "e" * 32 if enabled else None
     def pages_changed(self) -> None: self.pages_synced = True
     def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None,
-                   identify: bool = False, file: bool = False):
-        """Serves pages/files put into `remote_pages` (bytes, or a Fetched for files); records identify requests."""
+                   identify: bool = False, file: bool = False, on_progress=None, cancel=None):
+        """Serves pages/files put into `remote_pages` (bytes, or a Fetched for files); records identify requests.
+        Counts calls in `fetch_count` (to check caching) and reports 0.5 and 1.0 progress; a set `cancel` aborts."""
+        self.fetch_count = getattr(self, "fetch_count", 0) + 1
+        if cancel is not None and cancel.is_set():
+            from .errors import BrowseError
+            raise BrowseError("cancelled", "The transfer was cancelled.")
+        if on_progress:
+            on_progress(0.5); on_progress(1.0)
         from .errors import BrowseError
         from .nomadnet import Fetched
         self.identified = identify

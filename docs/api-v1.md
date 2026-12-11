@@ -2,7 +2,7 @@
 
 This is the contract between the core and everything that talks to it: front ends, scripts, bots, plugins' own clients.
 You do not need to read the core's source. The machine-readable part is [`openapi.json`](openapi.json);
-this page holds the rules that a schema cannot say. Status: **1.0.0, frozen**. From here on v1 only
+this page holds the rules that a schema cannot say. Status: **v1, frozen since 1.0.0** (the current minor version is `info.version` in the OpenAPI file). From here on v1 only
 grows (new endpoints, new optional fields, new event names); nothing is removed or changes meaning. A breaking change
 would be a new `/api/v2`. Clients must ignore fields and events they do not know.
 
@@ -36,6 +36,7 @@ After connecting you receive `{"event": "hello", "data": {"address", "version"}}
 | `lxmf.received` | the message object (as in `GET .../messages`) | a message arrived |
 | `lxmf.state` | `hash`, `state`, `peer` | delivery state of an outgoing message changed |
 | `announce.sent` | `address`, `node` | the core sent its own announce |
+| `transfer.progress` | `transfer`, `node`, `path`, `progress` (0..1) | a page or file fetched with `?transfer=<id>` is arriving |
 
 Plugins may emit more events with their own names (`<plugin>.<what>`); they arrive on the same stream.
 Events are hints, not a log: after a reconnect, reload the lists you show.
@@ -61,6 +62,13 @@ while Reticulum finds a route and opens a link (up to about a minute); errors: `
 seen yet, a path request was sent, retry), `no_path` / `no_link` 504 (unreachable), `request_failed` / `bad_response` 502.
 `&identify=1` / `"identify": true` makes the core tell the node who it is (Reticulum `link.identify`) before the request.
 Files: `GET /api/v1/files/{node}?path=/file/name` downloads a file as a binary attachment (up to 10 MB, into memory).
+**Cache:** plain page loads (no form fields, no variables) are remembered by the core. The answer then carries
+`"cached": true` and `"age"` (seconds) and the node is not asked, which saves radio airtime. A page sets its own lifetime
+with NomadNet's header line `#!c=<seconds>` (`0` = never keep); without it the default is 5 minutes. `refresh=1` forces
+a new request. Form submissions and files are never cached.
+**Progress and abort:** add `transfer=<id>` (your own id, `A-Za-z0-9_-`, up to 64 characters) to a page or file request.
+While it runs you get `transfer.progress` events, and `DELETE /api/v1/transfers/{id}` aborts it: the original request
+then ends with `409 cancelled`. Errors: `invalid_transfer` 400, `transfer_exists` 409 (id still in use).
 Dynamic non-page answers other than files are not supported. The node side offers files from `/api/v1/node/files`
 (`PUT` with `{"content_base64"}`, up to 500 kB each) at the request path `/file/<name>`.
 

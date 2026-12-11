@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -328,39 +329,73 @@ async def delete_node_file(request):
 
 
 # ---- page browser (NomadNet client) ----------------------------------------------
-BROWSE_STATUS = {"no_path": 504, "no_link": 504, "request_failed": 502, "bad_response": 502}
+BROWSE_STATUS = {"no_path": 504, "no_link": 504, "request_failed": 502, "bad_response": 502, "cancelled": 409}
+TRANSFER_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")     # client-chosen id of a transfer, used for progress and cancel
 
 
 def _valid_path(path: Any) -> bool:
     return isinstance(path, str) and path.startswith("/") and len(path) <= 200 and path.isprintable()
 
 
-async def _fetch(request: web.Request, path: str, fields, variables, identify: bool, file: bool):
-    """Run the blocking fetch in a worker thread. Returns (Fetched, None) or (None, error response)."""
+async def _fetch(request: web.Request, path: str, fields, variables, identify: bool, file: bool,
+                 transfer: str | None = None):
+    """Run the blocking fetch in a worker thread. Returns (Fetched, None) or (None, error response).
+
+    With a `transfer` id the client can follow the progress (`transfer.progress` events) and abort it
+    (DELETE /api/v1/transfers/{id})."""
     c = request.app[CORE_KEY]
     node = _hash(request, "node")
     if not _valid_path(path):
         return None, err(400, "invalid_path")
+    cancel = on_progress = None
+    if transfer:
+        if not TRANSFER_RE.match(transfer):
+            return None, err(400, "invalid_transfer")
+        if transfer in c.transfers:
+            return None, err(409, "transfer_exists", "A transfer with this id is still running.")
+        cancel = c.transfers[transfer] = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def on_progress(fraction: float) -> None:        # called from a Reticulum thread
+            payload = {"transfer": transfer, "node": node, "path": path, "progress": round(fraction, 3)}
+            asyncio.run_coroutine_threadsafe(c.bus.emit("transfer.progress", payload), loop)
     try:
         # fetch_page blocks while Reticulum opens a link (seconds), so it must not run in the event loop
         result = await asyncio.get_running_loop().run_in_executor(
-            None, lambda: c.engine.fetch_page(node, path, fields, variables, identify, file))
+            None, lambda: c.engine.fetch_page(node, path, fields, variables, identify, file,
+                                              on_progress=on_progress, cancel=cancel))
         return result, None
     except UnknownDestination:
         return None, err(409, "unknown_destination",
                          "No announce from this node has been received yet. A path request was sent; try again shortly.")
     except BrowseError as exc:
         return None, err(BROWSE_STATUS.get(exc.code, 502), exc.code, exc.detail)
+    finally:
+        if transfer:
+            c.transfers.pop(transfer, None)
 
 
-async def _browse(request: web.Request, path: str, fields, variables, identify: bool) -> web.Response:
-    result, error = await _fetch(request, path, fields, variables, identify, file=False)
+async def _browse(request: web.Request, path: str, fields, variables, identify: bool,
+                  refresh: bool = False, transfer: str | None = None) -> web.Response:
+    c = request.app[CORE_KEY]
+    node = _hash(request, "node")
+    # Only plain page loads are cached; a form submission always goes to the node (see cache.py).
+    key = c.page_cache.key(node, path, identify) if not fields and not variables else None
+    if key and not refresh:
+        hit = c.page_cache.get(key)
+        if hit:
+            body, age = hit
+            return web.json_response({"node": node, "path": path, "content": body.decode("utf-8", "replace"),
+                                      "cached": True, "age": round(age, 1)})
+    result, error = await _fetch(request, path, fields, variables, identify, file=False, transfer=transfer)
     if error:
         return error
     if result.is_file:
         return err(502, "bad_response", "The node answered with a file; download it with /api/v1/files/{node}.")
-    return web.json_response({"node": _hash(request, "node"), "path": path,
-                              "content": result.body.decode("utf-8", "replace")})
+    if key:
+        c.page_cache.put(key, result.body)
+    return web.json_response({"node": node, "path": path, "content": result.body.decode("utf-8", "replace"),
+                              "cached": False, "age": 0})
 
 
 def _truthy(value: Any) -> bool:
@@ -372,7 +407,8 @@ async def browse(request):
     """Open a page of a remote node: `?path=/page/index.mu` (default), `&identify=1` to tell the node who we are.
     Links on pages are followed by calling this again."""
     return await _browse(request, request.query.get("path", "/page/index.mu"), None, None,
-                         _truthy(request.query.get("identify", "")))
+                         _truthy(request.query.get("identify", "")), refresh=_truthy(request.query.get("refresh", "")),
+                         transfer=request.query.get("transfer"))
 
 
 @routes.post("/api/v1/pages/{node}")
@@ -383,14 +419,16 @@ async def browse_with_form(request):
     for part in (fields, variables):
         if part is not None and (not isinstance(part, dict) or len(part) > 50):
             return err(400, "invalid_request")
-    return await _browse(request, data.get("path", "/page/index.mu"), fields, variables, _truthy(data.get("identify")))
+    return await _browse(request, data.get("path", "/page/index.mu"), fields, variables, _truthy(data.get("identify")),
+                         refresh=_truthy(data.get("refresh")), transfer=data.get("transfer"))
 
 
 @routes.get("/api/v1/files/{node}")
 async def download(request):
     """Download a file of a remote node: `?path=/file/name`. The answer is the file itself (binary, up to 10 MB)."""
     result, error = await _fetch(request, request.query.get("path", ""), None, None,
-                                 _truthy(request.query.get("identify", "")), file=True)
+                                 _truthy(request.query.get("identify", "")), file=True,
+                                 transfer=request.query.get("transfer"))
     if error:
         return error
     # Name for the download: the one the node announced, else the last part of the path. Keep only safe characters.
@@ -399,6 +437,17 @@ async def download(request):
     return web.Response(body=result.body, content_type="application/octet-stream",
                         headers={"Content-Disposition": f'attachment; filename="{name}"',
                                  "X-Content-Type-Options": "nosniff"})
+
+
+@routes.delete("/api/v1/transfers/{id}")
+async def cancel_transfer(request):
+    """Abort a running page or file transfer that was started with `?transfer=<id>`. The request that carries
+    the transfer then ends with error `cancelled`."""
+    event = request.app[CORE_KEY].transfers.get(request.match_info["id"])
+    if event is None:
+        return err(404, "not_found")
+    event.set()
+    return web.json_response({"ok": True})
 
 
 # ---- propagation ---------------------------------------------------------------

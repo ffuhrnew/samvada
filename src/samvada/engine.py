@@ -196,10 +196,12 @@ class Engine:
             self.node.sync_handlers()
 
     def fetch_page(self, node_hash: str, path: str, fields: dict | None = None, variables: dict | None = None,
-                   identify: bool = False, file: bool = False) -> Fetched:
-        """Fetch a page (or, with file=True, a file) of a remote node. Blocking: the API runs it in a worker thread."""
+                   identify: bool = False, file: bool = False, on_progress=None, cancel=None) -> Fetched:
+        """Fetch a page (or, with file=True, a file) of a remote node. Blocking: the API runs it in a worker thread.
+        `on_progress(0..1)` and `cancel` (a threading.Event) are passed through for transfer progress and abort."""
         return self.browser.fetch(node_hash, path, form_data(fields, variables),
                                   identify_as=self.identity if identify else None,
+                                  on_progress=on_progress, cancel=cancel,
                                   **({"max_bytes": MAX_FILE_BYTES} if file else {}))
 
     # -- announces --------------------------------------------------------

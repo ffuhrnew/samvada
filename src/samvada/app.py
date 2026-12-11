@@ -5,12 +5,14 @@ import json
 import logging
 import signal
 import sys
+import threading
 from pathlib import Path
 
 from aiohttp import web
 
 from .api import create_app
 from .auth import Access, TokenAccess
+from .cache import PageCache
 from .events import EventBus
 from .pages import NodePages
 from .pluginhost import PluginHost
@@ -52,6 +54,10 @@ class App:
             from .engine import Engine  # imported late so tests can run without starting Reticulum
             engine = Engine(self.store, self.bus, self.storage_dir, reticulum_config_dir, pages=self.pages, files=self.files)
         self.engine = engine
+        # Remote pages seen recently (see cache.py) and the running page/file transfers by client-chosen id
+        # (each has an Event that, when set, makes the fetch stop: DELETE /api/v1/transfers/{id}).
+        self.page_cache = PageCache()
+        self.transfers: dict[str, threading.Event] = {}
         self.host = PluginHost(plugin_dirs or [], self.bus, self.store, self.engine,
                                data_dir=self.storage_dir / "plugin-data")
 

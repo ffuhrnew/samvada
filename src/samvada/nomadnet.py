@@ -110,15 +110,26 @@ class PageBrowser:
     def fetch(self, node_hash: str, path: str, data: dict[str, str] | None = None,
               identify_as: RNS.Identity | None = None, max_bytes: int = MAX_PAGE_BYTES,
               path_wait: float = PATH_WAIT, link_wait: float = LINK_WAIT,
-              response_wait: float = RESPONSE_WAIT) -> Fetched:
+              response_wait: float = RESPONSE_WAIT, on_progress: Callable[[float], None] | None = None,
+              cancel: threading.Event | None = None) -> Fetched:
         """Open a link to the node, send one request, return the answer. Blocks, so call it from a worker thread.
 
         `identify_as`: tell the node who we are (some nodes only show certain pages to known identities).
         `max_bytes`: refuse answers larger than this (Reticulum rejects them while they arrive).
 
+        `on_progress(0..1)`: called from a Reticulum thread while a big answer arrives.
+        `cancel`: set this event (from any thread) to abandon the fetch; it then raises BrowseError("cancelled").
+
         Raises UnknownDestination (no announce seen), BrowseError("no_path" | "no_link" | "request_failed" |
-        "bad_response").
+        "bad_response" | "cancelled").
         """
+        def cancelled() -> bool:
+            return cancel is not None and cancel.is_set()
+
+        def check_cancel() -> None:
+            if cancelled():
+                raise BrowseError("cancelled", "The transfer was cancelled.")
+
         node = bytes.fromhex(node_hash)
         identity = RNS.Identity.recall(node)
         if identity is None:
@@ -129,15 +140,18 @@ class PageBrowser:
         # 1. a route to the node
         if not RNS.Transport.has_path(node):
             RNS.Transport.request_path(node)
-            if not _wait(lambda: RNS.Transport.has_path(node), path_wait):
+            if not _wait(lambda: RNS.Transport.has_path(node) or cancelled(), path_wait):
+                check_cancel()
                 raise BrowseError("no_path", "No route to the node (yet). It may be out of reach.")
 
         # 2. an encrypted link
         link = RNS.Link(destination)
         try:
-            if not _wait(lambda: link.status == RNS.Link.ACTIVE, link_wait):
+            if not _wait(lambda: link.status == RNS.Link.ACTIVE or cancelled(), link_wait):
+                check_cancel()
                 raise BrowseError("no_link", "The node did not accept a link in time.")
 
+            check_cancel()
             if identify_as is not None:
                 link.identify(identify_as)         # optional; the node learns our identity over the encrypted link
 
@@ -156,11 +170,22 @@ class PageBrowser:
                 result["failed"] = True
                 done.set()
 
+            def progress(receipt: Any) -> None:
+                if on_progress is not None:
+                    try:
+                        on_progress(float(receipt.progress))
+                    except Exception:           # a broken listener must not disturb the transfer
+                        pass
+
             link.request(path, data=data, response_callback=on_response, failed_callback=on_failed,
-                         timeout=response_wait, max_response_size=max_bytes)
+                         progress_callback=progress, timeout=response_wait, max_response_size=max_bytes)
             # Big answers arrive as a Reticulum resource (transfer time grows with size), so give them more time.
-            if not done.wait(response_wait + 5 + (min(300.0, max_bytes / 20_000) if max_bytes > MAX_PAGE_BYTES else 0)) \
-                    or result.get("failed"):
+            # Wait in short steps so a cancel request is noticed quickly.
+            limit = time.monotonic() + response_wait + 5 + (min(300.0, max_bytes / 20_000) if max_bytes > MAX_PAGE_BYTES else 0)
+            while not done.is_set() and time.monotonic() < limit and not cancelled():
+                done.wait(0.2)
+            check_cancel()
+            if not done.is_set() or result.get("failed"):
                 raise BrowseError("request_failed", "The node did not answer, or the answer was too large.")
             if "error" in result:
                 raise result["error"]
