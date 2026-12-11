@@ -16,7 +16,6 @@ import RNS
 from .errors import UnknownDestination
 from .events import EventBus
 from .nomadnet import MAX_FILE_BYTES, Fetched, NodeHost, PageBrowser, form_data
-from . import rnode_compat
 from .pages import NodePages
 from .store import Store
 
@@ -105,7 +104,6 @@ class Engine:
         self.loop = loop
         self.storage_path.mkdir(parents=True, exist_ok=True)
         self.store.fail_unfinished_outbound()
-        rnode_compat.apply()      # slow RNode firmware: give the radio check more time (see rnode_compat.py)
         self.reticulum = RNS.Reticulum(self.reticulum_config_dir)
         self.identity = load_or_create_identity(self.storage_path / "identity")
         self.router = LXMF.LXMRouter(identity=self.identity, storagepath=str(self.storage_path / "lxmf"))
