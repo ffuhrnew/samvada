@@ -16,3 +16,9 @@ First release of the core.
   stamp worker processes, so it no longer waits for a running announce stamp.
 - `samvada --version`.
 - Packages: `.deb` (amd64/arm64), Windows setup, macOS dmg; Linux/macOS service scripts.
+
+### Known issues
+
+- Installers are not code-signed: macOS and Windows warn on first start (see `docs/install.md`).
+- On slow boards (e.g. Pi Zero 2 W) Reticulum 1.6.2 may log `Stamp generation IPC timeout, possible worker deadlock`; harmless, the stamp is found and cached (see `docs/install.md`).
+- Slow serial RNodes can fail at start with `Radio state mismatch`; this comes from Reticulum 1.6.2 (see `docs/install.md`).
