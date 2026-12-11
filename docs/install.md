@@ -40,3 +40,13 @@ Notes
   import any of it). The recipe is `packaging/samvada.spec`; the core's source is frozen as it is.
 - Right after the start the core computes its announce stamp and keeps the CPU busy for a while; stopping it during
   that time can take up to a minute.
+
+Troubleshooting
+- **`Stamp generation IPC timeout, possible worker deadlock` in the journal** (seen on a Pi Zero 2 W): this message comes
+  from Reticulum 1.6.2 (`RNS/Stamps.py`), not from samvada. After one worker has found the announce stamp, Reticulum waits
+  5 s for the other worker processes to exit; on a small, busy board that can take longer, so Reticulum kills them and
+  carries on. The stamp itself is already found and cached, so `announce_ready` in `GET /api/v1/status` turns `true` and the
+  first announce goes out. Nothing to fix; if `announce_ready` stays `false` for many minutes, look at the CPU load and at
+  the lines right before the message.
+- **RNode: `Radio state mismatch` at the start**: see the note on `rnode_compat` in `docs/ARCHITECTURE.md`
+  (`SAMVADA_RNODE_VALIDATE_WAIT`).
