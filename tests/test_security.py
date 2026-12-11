@@ -47,7 +47,10 @@ def test_hashes_and_ids_are_validated(tmp_path):
     async def t(c, core):
         for bad in ("zz", "g" * 32, "a" * 31, "a" * 33, "../../etc"):
             assert (await c.get(f"/api/v1/conversations/{bad}/messages", headers=AUTH)).status in (400, 404)
-            assert (await c.get(f"/api/v1/browse/{bad}?path=/page/index.mu", headers=AUTH)).status in (400, 404)
+            assert (await c.get(f"/api/v1/pages/{bad}?path=/page/index.mu", headers=AUTH)).status in (400, 404)
+        for bad in ("a b", "x" * 65, "a/b", "\u00e9"):               # invalid transfer ids on a known-format node hash
+            r = await c.get(f"/api/v1/pages/{'a' * 32}", params={"path": "/page/index.mu", "transfer": bad}, headers=AUTH)
+            assert r.status in (400, 404), (bad, r.status)
         # a trailing newline must not slip through `$` (fullmatch is used everywhere)
         assert (await c.get("/api/v1/conversations/" + "c" * 32 + "%0A/messages", headers=AUTH)).status in (400, 404)
     with_client(tmp_path, t, **KW)
