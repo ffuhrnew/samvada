@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import os
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -29,6 +30,10 @@ def main(argv: list[str] | None = None) -> None:
                    help="sidecar mode: shut down when stdin is closed, i.e. when the parent process dies")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
+    # Reticulum prints its log to stdout. Under systemd/launchd stdout is a pipe and therefore block buffered, so
+    # errors would only show up when the service stops. PYTHONUNBUFFERED has no effect on the packaged binary.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:

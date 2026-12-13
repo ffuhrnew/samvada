@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Start-up log: one line per interface with a hint for device errors, warning when no interface is up.
+- Reticulum's log lines appear immediately (stdout is line buffered).
+
 ## 0.1.0 (2026-12-11)
 
 First release of the core.

@@ -15,6 +15,7 @@ from typing import Any, Callable
 import LXMF
 import RNS
 
+from .diagnostics import GRACE_SECONDS, log_interfaces
 from .errors import UnknownDestination
 from .events import EventBus
 from .nomadnet import MAX_FILE_BYTES, Fetched, NodeHost, PageBrowser, form_data
@@ -101,6 +102,7 @@ class Engine:
         self._handlers: dict[str, _AnnounceHandler] = {}
         self._watch_refs: dict[str, int] = {}
         self._announce_task: asyncio.Task | None = None
+        self._report_timer: asyncio.TimerHandle | None = None   # one-off interface report
         self._last_announce = 0.0
         self._first_announce_done = False   # the automatic announce right after startup
 
@@ -133,11 +135,18 @@ class Engine:
             self.watch_aspect(aspect)
         self._announce_task = loop.create_task(self._announce_loop())
         log.info("LXMF address: %s", self.address)
+        self._report_timer = loop.call_later(GRACE_SECONDS, self._report_interfaces)
+
+    def _report_interfaces(self) -> None:
+        """Log once which interfaces came up (see diagnostics.py)."""
+        log_interfaces(RNS.Transport.interfaces, bool(self.reticulum.is_connected_to_shared_instance))
 
     def stop(self) -> None:
         """Shut down in the order Reticulum expects: LXMF router first (flushes its state), then Reticulum."""
         if self._announce_task:
             self._announce_task.cancel()
+        if self._report_timer:
+            self._report_timer.cancel()
         try:
             if self.router:
                 self.router.exit_handler()

@@ -12,6 +12,12 @@ attached to the GitHub release **latest**. They contain their own Python; nothin
 
 All of them put a program `samvada` on the PATH: `samvada --help`. The apps look for exactly that program.
 
+## Is the radio working?
+
+About 15 seconds after the start the core logs one line per Reticulum interface (`interface up:` or
+`interface FAILED:` with the reason) and `N of M interfaces up`. It warns when none is up. When the core uses the
+shared instance of another Reticulum program, it says so instead, because it cannot see that program's interfaces.
+
 ## Running as a service (port 8000)
 
 For a core that runs all the time, install the package first, then run the service script that comes with it:
