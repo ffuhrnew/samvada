@@ -8,3 +8,6 @@ storage/
 node_modules/
 .DS_Store
 dist-pkg/
+
+# Notes for Claude sessions: local only, they name internal machines
+CLAUDE.md
