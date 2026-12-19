@@ -43,12 +43,12 @@ Notes
 
 Troubleshooting
 - **`Stamp generation IPC timeout, possible worker deadlock` in the journal** (seen on a Pi Zero 2 W): this message comes
-  from Reticulum 1.6.2 (`RNS/Stamps.py`), not from samvada. After one worker has found the announce stamp, Reticulum waits
+  from Reticulum (`RNS/Stamps.py`), not from samvada. After one worker has found the announce stamp, Reticulum waits
   5 s for the other worker processes to exit; on a small, busy board that can take longer, so Reticulum kills them and
   carries on. The stamp itself is already found and cached, so `announce_ready` in `GET /api/v1/status` turns `true` and the
   first announce goes out. Nothing to fix; if `announce_ready` stays `false` for many minutes, look at the CPU load and at
   the lines right before the message.
 - **RNode: `Radio state mismatch` at the start** (seen with a XIAO ESP32-S3 + Wio-SX1262, firmware 1.75, on a Pi Zero 2 W):
-  Reticulum 1.6.2 (`RNodeInterface`) sends its radio settings without pauses and checks the answers after 0.25 s on a
+  Reticulum (`RNodeInterface`) sends its radio settings without pauses and checks the answers after 0.25 s on a
   serial line. A slow board answers later, and the interface is then marked as failed. samvada does not work around this
   (it does not change Reticulum at run time). Use an RNode that answers in time or report it to the Reticulum project.

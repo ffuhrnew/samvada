@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-19)
+
+- Pin RNS 1.6.1 and LXMF 1.3.1 (LXMF 1.3.2 requires RNS 1.6.2); the fleet runs RNS 1.6.1.
+
 ## 0.1.0 (2026-12-11)
 
 First release of the core.

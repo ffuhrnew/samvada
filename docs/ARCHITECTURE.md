@@ -133,7 +133,7 @@ A later option is running plugins as separate processes that speak the same HTTP
 
 ## 8. Milestones
 - **M0** skeleton, plugin loader, example plugin, tests (done)
-- **M1** core on RNS 1.6.2 + LXMF: identity, send/receive, announces, propagation, SQLite, API + WebSocket, runtime plugin host (done; tested end to end with two real nodes)
+- **M1** core on RNS 1.6.1 + LXMF: identity, send/receive, announces, propagation, SQLite, API + WebSocket, runtime plugin host (done; tested end to end with two real nodes)
 - **M2** web UI: conversations + announce list
 - **M3** NomadNet browser with Micron
 - **M4** text UI
