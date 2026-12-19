@@ -19,7 +19,7 @@ and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
     pip install -e ".[dev]"
     samvada --storage-dir ./storage        # API on http://127.0.0.1:8000/api/v1/status
 
-Uses Reticulum (RNS 1.6.2) with your normal config in `~/.reticulum`, or `--reticulum-config-dir`.
+Uses Reticulum (RNS 1.6.1) with your normal config in `~/.reticulum`, or `--reticulum-config-dir`.
 Binding to anything but loopback needs `--token`. Plugins are found in `./plugins` (`--plugin-dir`, repeatable)
 and are off until you enable them: `curl -X POST -H 'Content-Type: application/json' localhost:8000/api/v1/plugins/ping/enable`.
 
